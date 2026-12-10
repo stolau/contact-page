@@ -34,12 +34,14 @@ PERSONA_PATTERN = (
 
 
 # Every variable this product reads straight out of the process
-# environment, bare and unprefixed. A module constant rather than three
-# delenv lines inside the fixture, so a test has a surface to assert
+# environment, bare and unprefixed. A module constant rather than one
+# delenv line per name inside the fixture, so a test has a surface to assert
 # membership against: deleting a name from the scrub on a machine that
 # never exported it leaves every other row in the suite green, and this
 # tuple is the only thing that reddens whether or not the shell has it.
-_AMBIENT_NAMES = ("DATABASE", "UPLOAD_DIR", "HTTPS_ONLY")
+_AMBIENT_NAMES = (
+    "DATABASE", "UPLOAD_DIR", "HTTPS_ONLY", "MESSAGE_RETENTION_DAYS",
+)
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -61,6 +63,11 @@ def _no_ambient_environment():
     assertion about the default behaviour. That is a false red about the
     shell, not about the code.
 
+    MESSAGE_RETENTION_DAYS joins them too (LLM-COP-52): app/messages.py
+    reads it per call and the admin inbox sweeps expired messages on load,
+    so a developer with it exported would have every inbox test outside
+    test_messages.py delete the fixed-epoch rows it just inserted.
+
     Session-scoped, and that is not a style choice: page_html below is
     scope="session" and calls create_app itself, and higher-scoped
     fixtures are set up first, so a function-scoped guard would run after
@@ -70,7 +77,7 @@ def _no_ambient_environment():
     in test_auth.py, which copy os.environ at call time — delenv mutates
     the real os.environ, so a child inherits it already cleaned.
 
-    A test that needs one of the three set uses the ordinary
+    A test that needs one of them set uses the ordinary
     function-scoped monkeypatch.setenv on top; that is undone after each
     test.
     """
