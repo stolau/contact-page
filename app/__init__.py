@@ -407,11 +407,10 @@ def create_app(instance_path=None):
                 else:
                     # The two audit rows differ; the two responses must not.
                     if user is None:
-                        auth.audit(
-                            conn,
-                            "login failed (unknown username)"
-                            f" username={username}",
-                        )
+                        # No username= here: the typed string names no
+                        # account and may be a password typed into the wrong
+                        # box (LLM-COP-53).
+                        auth.audit(conn, "login failed (unknown username)")
                     else:
                         auth.audit(
                             conn,
