@@ -1,0 +1,34 @@
+{#
+  The admin strip (LLM-COP-55) — the one place the admin screens are
+  listed. Included by edit.html, edit_sections.html, direct_edit_chrome.html
+  (both skins) and inbox.html, and by nothing a visitor or the draft
+  preview is served.
+
+  The current screen is read off request.endpoint and rendered with
+  aria-current="page" and no href. Kirjaudu ulos is a POST form to the
+  existing route; SameSite=Lax is its CSRF cover (app/security.py).
+
+  The stylesheet is linked from here, so neither public template's <head>
+  changes. edit.js and sectionlist.js hold a press here until the pending
+  autosave lands; direct edit's beforeunload guard asks instead.
+#}
+<link rel="stylesheet" href="{{ url_for('static', filename='admin-nav.css') }}">
+<nav class="admin-nav" aria-label="Ylläpito">
+  <ul class="admin-nav-items">
+    {% for endpoint, label in [
+      ("edit.muokkaa", "Paneeli"),
+      ("direct_edit.sivu", "Sivu"),
+      ("sectionlist.osiot", "Osiot"),
+      ("messages.viestit", "Viestit"),
+    ] %}
+    {% if request.endpoint == endpoint %}
+    <li><a class="admin-nav-item" aria-current="page">{{ label }}</a></li>
+    {% else %}
+    <li><a class="admin-nav-item" href="{{ url_for(endpoint) }}">{{ label }}</a></li>
+    {% endif %}
+    {% endfor %}
+  </ul>
+  <form method="post" action="{{ url_for('kirjaudu_ulos') }}" class="admin-nav-signout">
+    <button type="submit" class="button secondary">Kirjaudu ulos</button>
+  </form>
+</nav>

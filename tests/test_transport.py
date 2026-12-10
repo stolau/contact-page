@@ -307,12 +307,11 @@ def test_the_session_cookie_minted_on_totp_success(
 def test_the_logout_deletion_header(app, monkeypatch, value, expect_secure):
     """POST /yllapito/kirjaudu-ulos, after a real login.
 
-    Server-side deliberately, and not by preference: there is no logout
-    CONTROL anywhere in the product — `kirjaudu-ulos` appears in
-    `app/templates/`, `app/static/` and `app/*.py` only at the route
-    definition — so there is nothing for a browser test to click, and
-    `page.request.post` does not carry the session. The emitted header is
-    the whole of what can be observed, so it is what is asserted.
+    Server-side: the logout control is the admin strip's Kirjaudu ulos form
+    (app/templates/_admin_nav.html, LLM-COP-55), and pressing it in a
+    browser is proved in tests/browser/test_browser_admin_nav.py. What a
+    browser cannot show is the Set-Cookie line itself, and the emitted
+    header is the whole of what this test asserts.
     """
     create_admin(app)
     set_mode(monkeypatch, value)

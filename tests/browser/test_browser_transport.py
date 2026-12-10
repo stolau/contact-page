@@ -47,11 +47,11 @@ context, then log in. `https_only()` reads the environment per request, so
 a function-scoped `setenv` is enough against the already-running
 in-process `live_app` server.
 
-NO LOGOUT LEG. There is no logout CONTROL in this product —
-`kirjaudu-ulos` exists as a route and appears in no template and no
-script — so there is nothing to click, and `page.request.post` does not
-carry the session. The deletion headers are proved server-side, in
-`tests/test_transport.py`.
+NO LOGOUT LEG. The logout control is the admin strip's Kirjaudu ulos
+form (LLM-COP-55), and pressing it is proved in
+`tests/browser/test_browser_admin_nav.py`; this file proves only the
+transport of the cookie that sign-in issues. The deletion headers are
+proved server-side, in `tests/test_transport.py`.
 """
 
 from tests.browser.conftest import VIEWPORT
