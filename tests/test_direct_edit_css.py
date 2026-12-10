@@ -236,3 +236,75 @@ def test_every_selector_stays_inside_direct_edit_mode():
         )
     ]
     assert offenders == [], offenders
+
+
+# --- F3: forward fence — every token read resolves on both skins -----------
+
+V2_SCOPE = "body.direct-edit.v2"
+
+# A read without a fallback: `var(--x)`. `var(--x, y)` is skipped on purpose,
+# because the fallback paints when the token is missing, so nothing fails.
+_READ = re.compile(r"var\(\s*(--[\w-]+)\s*\)")
+
+
+def _declared_tokens(rules):
+    return {
+        prop
+        for _at_rules, _selectors, body in rules
+        for prop, _value in _declarations(body)
+        if prop.startswith("--")
+    }
+
+
+def _read_tokens(rules):
+    return {token for _at_rules, _selectors, body in rules for token in _READ.findall(body)}
+
+
+def _v2_scoped(selectors):
+    return all(s.startswith(V2_SCOPE) for s in selectors)
+
+
+def test_every_token_direct_edit_reads_is_declared_on_both_skins():
+    """FORWARD fence: passes on the pre-change file (LLM-COP-57).
+
+    This stylesheet is loaded by both skins (page.html:8, page_v2.html:44) and
+    reads V1's custom-property names. V2 declares none of them; it gets them
+    only through the `body.direct-edit.v2` remap block near the top of this
+    file. A rule that reads a token its skin never declares is invalid at
+    computed-value time and fails silently: no error, the property just falls
+    back to its initial value. That is how V2 shipped with no focus ring and
+    transparent bars for its whole life (LLM-COP-43). The browser tests
+    measure the sites that exist; this fences the next rule.
+
+    Per skin, every `var(--x)` with no fallback must be declared:
+
+    * V1 (style.css): every read in a rule not scoped to body.direct-edit.v2,
+      since those rules never match on V1.
+    * V2 (style-v2.css plus this file's body.direct-edit.v2 rules): every read.
+
+    "Declared" means declared somewhere in those sources, not on an ancestor of
+    the element that reads it. That is enough to catch a token with no mapping
+    at all, which is the defect this fences; it does not prove scope.
+
+    Asserts completeness, NOT a token list or a count: a fence that goes red
+    on an honest new token teaches people to delete the fence.
+    """
+    direct = _css()
+    v1_declared = _declared_tokens(_rules((STATIC / "style.css").read_text(encoding="utf-8")))
+    v2_declared = _declared_tokens(
+        _rules((STATIC / "style-v2.css").read_text(encoding="utf-8"))
+    ) | _declared_tokens([r for r in direct if _v2_scoped(r[1])])
+
+    v1_reads = _read_tokens([r for r in direct if not _v2_scoped(r[1])])
+    v2_reads = _read_tokens(direct)
+    assert v1_reads and v2_reads, "no var() reads found; the parse is broken"
+
+    missing = sorted(
+        f"{token} is read but never declared on {skin}"
+        for skin, reads, declared in (
+            ("v1", v1_reads, v1_declared),
+            ("v2", v2_reads, v2_declared),
+        )
+        for token in reads - declared
+    )
+    assert missing == [], missing
