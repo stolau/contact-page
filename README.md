@@ -53,8 +53,9 @@ deployed site from being claimed by whoever finds it first.
 
 Then open `/yllapito` (the *Ylläpito* link in the page footer) and sign in.
 Because nothing has been published yet, you land on the first-run wizard at
-`/yllapito/alustus`, which walks through the basics; afterwards you can edit
-from any of three modes:
+`/yllapito/alustus`, which walks through the basics. Once the site is
+published, signing in — or the footer's *Ylläpito* link while already signed
+in — lands on `/muokkaa`. You can edit from any of three modes:
 
 | Route | What it is |
 | --- | --- |
@@ -96,10 +97,10 @@ empty site.
 **This is how data survives a redeploy:** point both at a directory outside
 the checkout. `instance/` is gitignored and is not backed up.
 
-The mail and proxy settings (`SMTP_*`, `MAIL_*`, `TRUSTED_PROXY`) are read per
-request rather than at startup, and are documented under
-[Contact messages](#contact-messages). `HTTPS_ONLY` is read per request too —
-it is the transport switch, and it is documented under
+The mail, proxy and retention settings (`SMTP_*`, `MAIL_*`, `TRUSTED_PROXY`,
+`MESSAGE_RETENTION_DAYS`) are read per request rather than at startup, and are
+documented under [Contact messages](#contact-messages). `HTTPS_ONLY` is read
+per request too — it is the transport switch, and it is documented under
 [4. Terminate TLS in front of it](#4-terminate-tls-in-front-of-it).
 
 ## Secrets, and what this app logs
@@ -328,10 +329,14 @@ none:
   refused in Safari too. A degraded policy, never a broken page. (Uploaded
   images are served with a stricter policy of their own:
   `default-src 'none'; sandbox`.)
-- **Contact messages are personal data, stored in plain text, kept forever.**
-  There is a per-message delete in the inbox and nothing else: no retention
-  period, no bulk erasure, no export. If real people will use the form,
-  that is your obligation to meet.
+- **Contact messages are personal data, stored in plain text, and kept
+  forever until you set a retention period.** Retention is off by default:
+  set `MESSAGE_RETENTION_DAYS` and add the cron line under
+  [Retention, export and erasure](#retention-export-and-erasure). A person's
+  messages are exported and erased from the server's command line. None of
+  this reaches the notification mails already in your mailbox; you delete
+  those yourself. If real people will use the form, that is your obligation
+  to meet.
 - **The privacy statement shipped with the app is placeholder text** and says
   so on the page. Replace it before publishing.
 - **Two-step sign-in is off by default** and is worth turning on once TLS is
@@ -460,6 +465,7 @@ body of the notification, and that copy stays the authoritative one.
 | `MAIL_TO` | Recipient. Unset means no notifications. |
 | `MAIL_FROM` | Sender, defaults to `MAIL_TO`. |
 | `TRUSTED_PROXY` | See below. Governs both rate limiters. |
+| `MESSAGE_RETENTION_DAYS` | Days a message is kept, a positive whole number. Unset, empty or anything else keeps every message forever. See [Retention, export and erasure](#retention-export-and-erasure). |
 | `HTTPS_ONLY` | Not a mail setting, listed here because it belongs in the same environment file: set it to any non-empty value when TLS is terminated in front of the app, and every cookie gets `Secure` and every response gets HSTS. See [4. Terminate TLS in front of it](#4-terminate-tls-in-front-of-it). |
 
 Posting is rate limited to 5 messages per hour per client. The limiter
@@ -478,6 +484,50 @@ like a wrong password, on purpose: the response never says whether it was
 refused, and never says whether the username exists. Set `TRUSTED_PROXY`
 when you run behind a proxy — with it unset behind one, every request keys
 on the proxy's own address and the whole internet shares one window.
+
+### Retention, export and erasure
+
+Retention is **off until you set `MESSAGE_RETENTION_DAYS`** to a positive
+whole number of days. Unset, empty, `0`, negative or anything that is not a
+plain whole number keeps every message, so a typo never deletes anything.
+Once set, a message older than that many days is deleted when the inbox
+loads, and by:
+
+```sh
+.venv/bin/flask --app app messages-sweep
+```
+
+which prints `deleted N message(s) older than D day(s)`, or
+`retention not set; nothing deleted` when it cannot see the variable. A site
+whose inbox is rarely opened needs it on a schedule. Cron does not read the
+service's `EnvironmentFile`, so the line loads the same file itself; without
+it the sweep sees no period and deletes nothing:
+
+```cron
+30 3 * * * cd /srv/contact-page/app && set -a && . /srv/contact-page/contact-page.env && set +a && .venv/bin/flask --app app messages-sweep
+```
+
+Put it in the service user's crontab (`sudo crontab -u contactpage -e`).
+
+When a person asks for a copy of their messages, or for them to be deleted,
+answer it on the server, with the same environment as the service:
+
+```sh
+.venv/bin/flask --app app messages-export someone@example.com > messages.json
+.venv/bin/flask --app app messages-erase someone@example.com
+```
+
+Both match the address with surrounding spaces and letter case ignored.
+`messages-export` prints a JSON list, oldest first, and `[]` for an address
+with no messages; it logs nothing. `messages-erase` deletes at once, with no
+prompt and whether or not retention is on, and prints only the count. The
+audit log records how many messages each sweep or erasure deleted, never an
+address. The exported file holds that person's messages: hand it over and
+delete it.
+
+This covers only what the site stores. Every message was also copied into
+your mailbox by the notification mail, and no setting here reaches that
+copy: export and delete those yourself.
 
 ## Uploaded images
 

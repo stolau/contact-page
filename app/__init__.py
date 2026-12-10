@@ -1,5 +1,6 @@
 """Flask application factory for the public contact page."""
 
+import json
 import os
 
 import click
@@ -14,7 +15,7 @@ from flask import (
 from markupsafe import Markup
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import auth, passwords, security, totp
+from . import auth, messages, passwords, security, totp
 from . import db as database
 from .direct_edit import bp as direct_edit_bp
 from .edit import bp as edit_bp
@@ -305,10 +306,18 @@ def create_app(instance_path=None):
     def yllapito():
         # The login dialog over the dimmed public page. ?unohtui=1 adds the
         # forgot-password note (the password is reset with the server CLI —
-        # no mail flow, per LLM-COP-2). An already-authenticated admin was
-        # left undecided in the spec; decision: render the dialog anyway —
-        # it is harmless, stateless, and signing in again just mints a
-        # fresh session.
+        # no mail flow, per LLM-COP-2). An already-authenticated admin goes
+        # straight to where a fresh sign-in would land, ?unohtui=1 or not
+        # (the owner's answer on LLM-COP-51). The gate is the same session
+        # check require_admin makes, so the target always admits the request
+        # and cannot loop back here; a pending second-factor cookie or a
+        # dead session still gets the dialog.
+        conn = database.connect(app.config["DATABASE"])
+        try:
+            if auth.current_admin_session(conn) is not None:
+                return redirect(login_target(conn))
+        finally:
+            conn.close()
         return render_page(
             login_dialog=True,
             forgot="unohtui" in request.args,
@@ -398,11 +407,10 @@ def create_app(instance_path=None):
                 else:
                     # The two audit rows differ; the two responses must not.
                     if user is None:
-                        auth.audit(
-                            conn,
-                            "login failed (unknown username)"
-                            f" username={username}",
-                        )
+                        # No username= here: the typed string names no
+                        # account and may be a password typed into the wrong
+                        # box (LLM-COP-53).
+                        auth.audit(conn, "login failed (unknown username)")
                     else:
                         auth.audit(
                             conn,
@@ -677,12 +685,15 @@ def create_app(instance_path=None):
         """Turn on the two-step sign-in for the admin account.
 
         Enrolment is a SERVER CLI command and not an admin page on purpose.
-        The site is served over plain HTTP; an enrolment page would put the
-        base32 secret AND the ten recovery codes — a permanent second factor
-        and ten permanent bypasses — into an HTTP response body, handing an
-        eavesdropper strictly more than the password-only status quo it is
-        meant to improve. Printed on the server's own terminal, they never
-        touch the network.
+        Printed on the server's own terminal, the base32 secret AND the ten
+        recovery codes — a permanent second factor and ten permanent
+        bypasses — never touch the network. An enrolment page would put them
+        into an HTTP response body, which is safe only where the operator has
+        set HTTPS_ONLY (app/security.py#https_only); with it unset, the
+        default, the site may be served over plain HTTP and the page would
+        hand an eavesdropper strictly more than the password-only status quo
+        it is meant to improve. LLM-COP-41 parked such a page until an admin
+        without server access needs it.
         """
         conn = database.connect(app.config["DATABASE"])
         try:
@@ -785,5 +796,54 @@ def create_app(instance_path=None):
         finally:
             conn.close()
         click.echo(f"cleared {removed} recorded login attempt(s)")
+
+    @app.cli.command("messages-sweep")
+    def messages_sweep():
+        """Delete contact messages older than MESSAGE_RETENTION_DAYS.
+
+        The same sweep the inbox runs when it loads, for a cron job. Run it
+        with the service's environment: without the variable it deletes
+        nothing and says so, which is the safe failure.
+        """
+        days = messages.retention_days()
+        if days is None:
+            click.echo("retention not set; nothing deleted")
+            return
+        conn = database.connect(app.config["DATABASE"])
+        try:
+            deleted = messages.sweep_expired(conn)
+        finally:
+            conn.close()
+        click.echo(f"deleted {deleted} message(s) older than {days} day(s)")
+
+    @app.cli.command("messages-erase")
+    @click.argument("email")
+    def messages_erase(email):
+        """Delete every contact message from EMAIL (an erasure request).
+
+        Matched with surrounding space and letter case ignored. Works with
+        retention off. The output and the audit row carry the count only.
+        """
+        conn = database.connect(app.config["DATABASE"])
+        try:
+            erased = messages.erase_subject(conn, email)
+        finally:
+            conn.close()
+        click.echo(f"erased {erased} message(s)")
+
+    @app.cli.command("messages-export")
+    @click.argument("email")
+    def messages_export(email):
+        """Print every contact message from EMAIL as JSON (an access request).
+
+        Matched like messages-erase, oldest first. Stdout only, for the owner
+        to redirect to a file; nothing is logged. An unknown address prints [].
+        """
+        conn = database.connect(app.config["DATABASE"])
+        try:
+            rows = messages.export_subject(conn, email)
+        finally:
+            conn.close()
+        click.echo(json.dumps(rows, ensure_ascii=False, indent=2))
 
     return app

@@ -19,6 +19,16 @@ acceptable for a single-process site and keeps the limiter dependency-free.
 Behind a reverse proxy, set TRUSTED_PROXY to key on the rightmost
 X-Forwarded-For entry — auth.client_key() is where that mechanism lives, and
 it is shared with the admin login's limiter.
+
+Retention (LLM-COP-52): MESSAGE_RETENTION_DAYS, read per call like the mail
+settings, is off until the owner sets it. Only a positive base-10 integer
+turns it on; unset, empty or anything else keeps every message, so a
+mistyped value can never delete. Expired messages are swept when the inbox
+loads and by `flask --app app messages-sweep`, never while a visitor posts.
+A data subject's messages are exported and erased from the server's command
+line (messages-export, messages-erase), matched on the address trimmed and
+case-folded. The notification mails already in the owner's mailbox are out
+of reach of all of this.
 """
 
 import os
@@ -53,6 +63,8 @@ MESSAGE_MAX = 5000
 
 TIME_FORMAT = "%d.%m.%Y %H.%M"
 
+DAY_SECONDS = 24 * 60 * 60
+
 # Injection point so tests can drive the rate-limit window without waiting.
 _now = time.time
 
@@ -67,6 +79,88 @@ def reset_rate_limiter():
 
 def _connect():
     return database.connect(current_app.config["DATABASE"])
+
+
+def retention_days():
+    """The retention period in whole days, or None when retention is off.
+
+    Read per call, never cached, so the operator's environment file is the
+    whole switch. Only a positive base-10 integer (surrounding whitespace
+    ignored) turns it on: a parse that fell back to 0 would make the cutoff
+    now and delete every message, so anything else means keep everything.
+    """
+    value = (os.environ.get("MESSAGE_RETENTION_DAYS") or "").strip()
+    if not (value.isascii() and value.isdigit()):
+        return None
+    days = int(value)
+    return days if days > 0 else None
+
+
+def sweep_expired(conn):
+    """Delete every message older than the retention period; return how many.
+
+    Strict cutoff: a message exactly the period old is kept. A period
+    reaching back before the epoch deletes nothing (and never hands SQLite
+    an integer it cannot bind).
+    """
+    days = retention_days()
+    if days is None:
+        return 0
+    cutoff = int(_now()) - days * DAY_SECONDS
+    if cutoff <= 0:
+        return 0
+    count = conn.execute(
+        "DELETE FROM messages WHERE created_at < ?", (cutoff,)
+    ).rowcount
+    conn.commit()
+    if count:
+        # The count only: an audit row must never carry the messages.
+        auth.audit(conn, f"messages expired count={count}")
+    return count
+
+
+def _subject_key(email):
+    return email.strip().casefold()
+
+
+def _subject_rows(conn, email):
+    """Every stored message from this address, oldest first."""
+    key = _subject_key(email)
+    rows = conn.execute(
+        "SELECT * FROM messages ORDER BY created_at, id"
+    ).fetchall()
+    return [row for row in rows if _subject_key(row["email"]) == key]
+
+
+def erase_subject(conn, email):
+    """Delete every message from this address, whatever its retention;
+    return how many."""
+    ids = [row["id"] for row in _subject_rows(conn, email)]
+    conn.executemany(
+        "DELETE FROM messages WHERE id = ?", [(i,) for i in ids]
+    )
+    conn.commit()
+    if ids:
+        # The count only: never the address the request named.
+        auth.audit(conn, f"messages erased count={len(ids)}")
+    return len(ids)
+
+
+def export_subject(conn, email):
+    """Every message from this address as plain dicts, oldest first. The
+    caller prints them; nothing here logs."""
+    return [
+        {
+            "id": row["id"],
+            "name": row["name"],
+            "email": row["email"],
+            "phone": row["phone"],
+            "message": row["body"],
+            "consented_at": row["consented_at"],
+            "created_at": row["created_at"],
+        }
+        for row in _subject_rows(conn, email)
+    ]
 
 
 def _rate_limited():
@@ -297,9 +391,12 @@ def post_message():
 @bp.route("/yllapito/viestit")
 @auth.require_admin
 def viestit():
-    """The admin inbox: newest message first."""
+    """The admin inbox: newest message first, after expired messages are
+    swept, so a message on screen is never deleted by the load that showed
+    it."""
     conn = _connect()
     try:
+        sweep_expired(conn)
         rows = conn.execute(
             "SELECT * FROM messages ORDER BY id DESC"
         ).fetchall()

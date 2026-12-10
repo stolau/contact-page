@@ -36,6 +36,7 @@ conftest is owned elsewhere.
 """
 
 import base64
+import json
 import logging
 import re
 import time
@@ -55,6 +56,14 @@ from tests.conftest import (
 )
 
 # --- shared isolation --------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _retention_off(monkeypatch):
+    """Retention is off unless a test sets it (LLM-COP-52). The inbox sweeps
+    on load, so a developer shell exporting MESSAGE_RETENTION_DAYS would
+    otherwise delete the fixed-epoch rows the inbox tests insert."""
+    monkeypatch.delenv("MESSAGE_RETENTION_DAYS", raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -1052,6 +1061,214 @@ def test_the_delete_audit_row_names_the_id_and_not_the_message(
     for sentinel in SENTINELS:
         assert not any(sentinel in event for event in events), events
     assert any(str(message_id) in event for event in events), events
+
+
+# --- retention, export and erasure (LLM-COP-52) -------------------------------
+
+DAY = 24 * 60 * 60
+RETENTION = "MESSAGE_RETENTION_DAYS"
+
+
+def sweep(app):
+    c = database.connect(app.config["DATABASE"])
+    try:
+        return messages.sweep_expired(c)
+    finally:
+        c.close()
+
+
+def audit_events(app):
+    return [row["event"] for row in table_rows(app, "audit_log")]
+
+
+def cli(app, *args):
+    return app.test_cli_runner().invoke(args=list(args))
+
+
+def test_sweep_deletes_only_past_the_period(app, clock, monkeypatch):
+    monkeypatch.setenv(RETENTION, "30")
+    cutoff = clock.t - 30 * DAY
+    insert_message(app, "Vanha", "vanha", "a@esimerkki.fi", None, cutoff - 1)
+    at_cutoff = insert_message(
+        app, "Raja", "raja", "b@esimerkki.fi", None, cutoff
+    )
+    newer = insert_message(
+        app, "Uusi", "uusi", "c@esimerkki.fi", None, cutoff + 1
+    )
+
+    assert sweep(app) == 1
+    assert [row["id"] for row in stored(app)] == [at_cutoff, newer]
+
+
+@pytest.mark.parametrize(
+    "value", [None, "", "0", "-5", "abc", "1.5", " 30x"],
+    ids=["unset", "empty", "zero", "negative", "letters", "decimal", "junk"],
+)
+def test_unset_or_garbage_retention_deletes_nothing(
+    app, clock, monkeypatch, value
+):
+    if value is not None:
+        monkeypatch.setenv(RETENTION, value)
+    ancient = insert_message(app, "Vanha", "vanha", "a@esimerkki.fi", None, 1)
+    recent = insert_message(
+        app, "Uusi", "uusi", "b@esimerkki.fi", None, clock.t - DAY
+    )
+
+    assert messages.retention_days() is None
+    assert sweep(app) == 0
+    assert [row["id"] for row in stored(app)] == [ancient, recent]
+
+
+def test_inbox_load_sweeps_before_it_renders(
+    app, clock, logged_in_admin, monkeypatch
+):
+    monkeypatch.setenv(RETENTION, "30")
+    insert_message(
+        app, "Vanhentunut Viestijä", "vanhentunut", "a@esimerkki.fi", None,
+        clock.t - 31 * DAY,
+    )
+    fresh = insert_message(
+        app, "Tuore Viestijä", "tuore", "b@esimerkki.fi", None, clock.t - DAY
+    )
+
+    response = logged_in_admin.get(INBOX)
+
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert "Tuore Viestijä" in html
+    assert "Vanhentunut Viestijä" not in html
+    assert [row["id"] for row in stored(app)] == [fresh]
+
+
+def test_inbox_with_retention_off_keeps_old_rows(app, clock, logged_in_admin):
+    old = insert_message(
+        app, "Kymmenen Vuotta", "vanha", "a@esimerkki.fi", None,
+        clock.t - 10 * 365 * DAY,
+    )
+
+    response = logged_in_admin.get(INBOX)
+
+    assert response.status_code == 200
+    assert "Kymmenen Vuotta" in response.get_data(as_text=True)
+    assert [row["id"] for row in stored(app)] == [old]
+
+
+def test_sweep_audit_row_carries_the_count_only(app, clock, monkeypatch):
+    monkeypatch.setenv(RETENTION, "30")
+    for _ in range(2):
+        insert_message(
+            app, SENTINEL_NAME, SENTINEL_BODY, SENTINEL_EMAIL, SENTINEL_PHONE,
+            clock.t - 31 * DAY,
+        )
+    before = audit_events(app)
+
+    assert sweep(app) == 2
+
+    added = audit_events(app)[len(before):]
+    assert added == ["messages expired count=2"]
+    for sentinel in SENTINELS:
+        assert not any(sentinel in event for event in audit_events(app))
+
+    assert sweep(app) == 0
+    assert audit_events(app)[len(before):] == added
+
+
+def test_erase_matches_the_subject_case_and_space_insensitively_and_spares_others(
+    app, clock
+):
+    insert_message(app, "Maija", "yksi", "maija@esim.fi", None, clock.t)
+    insert_message(app, "Maija", "kaksi", "MAIJA@esim.fi", "040 1", clock.t)
+    other = insert_message(app, "Matti", "kolme", "matti@esim.fi", None, clock.t)
+    before = audit_events(app)
+
+    result = cli(app, "messages-erase", " Maija@Esim.fi ")
+
+    assert result.exit_code == 0, result.output
+    assert result.output == "erased 2 message(s)\n"
+    assert [row["id"] for row in stored(app)] == [other]
+    added = audit_events(app)[len(before):]
+    assert added == ["messages erased count=2"]
+    assert "maija" not in result.output.lower()
+    assert not any("maija" in event.lower() for event in audit_events(app))
+
+
+def test_erase_works_with_retention_off(app, clock):
+    assert messages.retention_days() is None
+    insert_message(app, "Maija", "yksi", "maija@esim.fi", None, clock.t)
+
+    result = cli(app, "messages-erase", "maija@esim.fi")
+
+    assert result.exit_code == 0, result.output
+    assert result.output == "erased 1 message(s)\n"
+    assert stored(app) == []
+
+
+def test_export_prints_that_subjects_rows_as_json_and_logs_nothing(
+    app, clock, caplog
+):
+    caplog.set_level(logging.DEBUG)
+    later = insert_message(
+        app, SENTINEL_NAME, "myöhempi", SENTINEL_EMAIL.upper(), None,
+        clock.t,
+    )
+    earlier = insert_message(
+        app, SENTINEL_NAME, SENTINEL_BODY, SENTINEL_EMAIL, SENTINEL_PHONE,
+        clock.t - DAY,
+    )
+    insert_message(app, "Matti", "muu", "matti@esim.fi", None, clock.t - DAY)
+
+    result = cli(app, "messages-export", SENTINEL_EMAIL)
+
+    assert result.exit_code == 0, result.output
+    exported = json.loads(result.stdout)
+    assert [row["id"] for row in exported] == [earlier, later]
+    assert exported[0] == {
+        "id": earlier,
+        "name": SENTINEL_NAME,
+        "email": SENTINEL_EMAIL,
+        "phone": SENTINEL_PHONE,
+        "message": SENTINEL_BODY,
+        "consented_at": clock.t - DAY,
+        "created_at": clock.t - DAY,
+    }
+    assert_no_sentinel_logged(caplog)
+    assert len(stored(app)) == 3
+
+    unknown = cli(app, "messages-export", "ei-ketaan@esim.fi")
+    assert unknown.exit_code == 0, unknown.output
+    assert json.loads(unknown.stdout) == []
+
+
+def test_post_message_never_sweeps(app, client, clock, monkeypatch):
+    monkeypatch.setenv(RETENTION, "1")
+    old = insert_message(
+        app, "Vanha", "vanha", "a@esimerkki.fi", None, clock.t - 10 * DAY
+    )
+
+    assert post(client).status_code == 201
+
+    ids = [row["id"] for row in stored(app)]
+    assert len(ids) == 2
+    assert ids[0] == old
+
+
+def test_messages_sweep_without_a_period_says_so(app, clock, monkeypatch):
+    old = insert_message(
+        app, "Vanha", "vanha", "a@esimerkki.fi", None, clock.t - 400 * DAY
+    )
+
+    result = cli(app, "messages-sweep")
+
+    assert result.exit_code == 0, result.output
+    assert result.output == "retention not set; nothing deleted\n"
+    assert [row["id"] for row in stored(app)] == [old]
+
+    monkeypatch.setenv(RETENTION, "30")
+    result = cli(app, "messages-sweep")
+
+    assert result.exit_code == 0, result.output
+    assert result.output == "deleted 1 message(s) older than 30 day(s)\n"
+    assert stored(app) == []
 
 
 # --- the dialog: local, attribute-aware instruments --------------------------

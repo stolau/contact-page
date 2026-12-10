@@ -80,8 +80,10 @@ TEMPLATE_DIR = os.path.join(
 V2_STYLESHEET = "style-v2.css"
 
 # The nine HTML routes. Seven are @auth.require_admin; `/` and `/yllapito`
-# are public and render 200 for an admin too (app/__init__.py's yllapito
-# decided to show the dialog to an already-signed-in admin).
+# are public. `/` renders 200 for an admin too; `/yllapito` sends a
+# signed-in admin on to the editor (LLM-COP-51), so its dialog page is
+# served only to a client with no session and is fetched with one
+# (client_for, below).
 #
 # "{row}" is filled with a real section id — /muokkaa/osiot/rivi/<id> is an
 # HTML FRAGMENT (app/sectionlist.py, injected by sectionlist.js), not a
@@ -114,6 +116,18 @@ SKINNED_ROUTES = (
 )
 
 SKINS = ("v1", "v2")
+
+# The routes whose page is served only to a client with no session.
+ANONYMOUS_ROUTES = frozenset({"/yllapito"})
+
+
+def client_for(app, logged_in_admin, route):
+    """The client a route's page is served to: the signed-in admin, except
+    on ANONYMOUS_ROUTES, where a signed-in admin is redirected and only a
+    client with no session gets the dialog page."""
+    if route in ANONYMOUS_ROUTES:
+        return app.test_client()
+    return logged_in_admin
 
 
 # --- module-local helpers --------------------------------------------------
@@ -450,7 +464,7 @@ def test_every_html_route_carries_all_four_headers(
     below assumes a <!doctype> or a <head>.
     """
     plant_skin(app, skin)
-    client = logged_in_admin
+    client = client_for(app, logged_in_admin, route)
     path = route.format(row=row_id(app))
 
     response = client.get(path)
@@ -485,7 +499,9 @@ def test_the_skin_parameter_really_moves_the_four_routes_it_claims_to(
     """
     plant_skin(app, skin)
 
-    body = logged_in_admin.get(route).get_data(as_text=True)
+    response = client_for(app, logged_in_admin, route).get(route)
+    assert response.status_code == 200, route
+    body = response.get_data(as_text=True)
 
     assert (V2_STYLESHEET in body) is (skin == "v2"), (
         f"{route} did not serve the {skin} skin"
@@ -521,7 +537,7 @@ def test_every_inline_script_in_the_response_is_covered_by_that_response(
     through as "probably data".
     """
     plant_skin(app, skin)
-    client = logged_in_admin
+    client = client_for(app, logged_in_admin, route)
     path = route.format(row=row_id(app))
 
     response = client.get(path)
