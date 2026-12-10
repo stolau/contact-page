@@ -685,12 +685,15 @@ def create_app(instance_path=None):
         """Turn on the two-step sign-in for the admin account.
 
         Enrolment is a SERVER CLI command and not an admin page on purpose.
-        The site is served over plain HTTP; an enrolment page would put the
-        base32 secret AND the ten recovery codes — a permanent second factor
-        and ten permanent bypasses — into an HTTP response body, handing an
-        eavesdropper strictly more than the password-only status quo it is
-        meant to improve. Printed on the server's own terminal, they never
-        touch the network.
+        Printed on the server's own terminal, the base32 secret AND the ten
+        recovery codes — a permanent second factor and ten permanent
+        bypasses — never touch the network. An enrolment page would put them
+        into an HTTP response body, which is safe only where the operator has
+        set HTTPS_ONLY (app/security.py#https_only); with it unset, the
+        default, the site may be served over plain HTTP and the page would
+        hand an eavesdropper strictly more than the password-only status quo
+        it is meant to improve. LLM-COP-41 parked such a page until an admin
+        without server access needs it.
         """
         conn = database.connect(app.config["DATABASE"])
         try:
