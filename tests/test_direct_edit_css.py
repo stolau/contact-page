@@ -11,6 +11,9 @@ trusts is worse than no fence:
   before this unit, so both fail on revert.
 * F1 and F2 are FORWARD fences. Both pass on the pre-change file. Their value
   is entirely in the edit they stop next — F1 especially, see its docstring.
+* F3 (LLM-COP-57) is a FORWARD fence too, and reads two more stylesheets:
+  every custom property this file reads must be declared on both skins,
+  style.css for V1 and style-v2.css for V2.
 
 Source-text assertions are precedented at tests/test_wizard.py:632-659 and
 carry that precedent's limitation: pytest drives a test client that executes
