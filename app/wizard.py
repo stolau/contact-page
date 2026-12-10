@@ -10,7 +10,8 @@ POST /api/publish the panel's Julkaise posts.
 
 The wizard never touches the public page: nothing here runs on GET /,
 there is no before_app_request hook and no cookie. The offer fires at
-exactly one point — login_target, called on the login success path.
+exactly one point — login_target, called on the login success path and
+when a signed-in owner opens /yllapito.
 """
 
 from flask import Blueprint, current_app, render_template, url_for
@@ -132,16 +133,18 @@ def is_first_run(conn):
 
 
 def login_target(conn):
-    """Where a successful login lands.
+    """Where a successful login lands, and where a signed-in owner opening
+    /yllapito is sent.
 
     The wizard's whole offer, and the only place it is offered: an owner
-    who has never published is walked into setup, everyone else lands on
-    the page. A second login on a still-unconfigured site offers it
-    again, which is right — the site is still unconfigured.
+    who has never published is walked into setup, everyone else lands in
+    the editor at /muokkaa (LLM-COP-51). A second login on a
+    still-unconfigured site offers it again, which is right — the site is
+    still unconfigured.
     """
     if is_first_run(conn):
         return url_for("wizard.alustus")
-    return url_for("page")
+    return url_for("edit.muokkaa")
 
 
 @bp.route("/yllapito/alustus")
