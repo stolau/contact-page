@@ -57,7 +57,12 @@ from tests.test_auth import (
     freeze_totp,
     post_code,
 )
-from tests.test_security_headers import HTML_ROUTES, png_bytes, row_id
+from tests.test_security_headers import (
+    HTML_ROUTES,
+    client_for,
+    png_bytes,
+    row_id,
+)
 
 # --- the two modes ---------------------------------------------------------
 
@@ -366,7 +371,7 @@ def test_hsts_on_every_html_route(
     set_mode(monkeypatch, value)
     path = route.format(row=row_id(app))
 
-    response = logged_in_admin.get(path)
+    response = client_for(app, logged_in_admin, route).get(path)
 
     assert response.status_code == 200, response.get_data(as_text=True)
     assert response.mimetype == "text/html"

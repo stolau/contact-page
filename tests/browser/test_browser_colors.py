@@ -3173,8 +3173,11 @@ _SWEEP_RINGS = """
 # of them /yllapito arms, so the two routes above would find TEN primary
 # buttons and miss the eleventh entirely. It renders through the same
 # render_page and therefore carries the same <style> block, so the sweep sees
-# a derived ring there exactly as it does on the other two.
+# a derived ring there exactly as it does on the other two. A signed-in
+# owner opening /yllapito is sent on to the editor (LLM-COP-51), so that
+# route is swept by a visitor with no session, in a context of its own.
 RING_SWEEP_ROUTES = ("/", "/muokkaa/sivu", "/yllapito")
+RING_SWEEP_ANONYMOUS = frozenset({"/yllapito"})
 
 # How many .button.primary each route actually contains, per skin. A COUNT
 # and not a lower bound, because the failure this half exists to catch is a
@@ -3223,7 +3226,7 @@ def ring_values_in(document, skin):
 
 @pytest.mark.parametrize("route", RING_SWEEP_ROUTES, ids=lambda r: r.strip("/"))
 def test_every_primary_button_in_the_document_carries_the_boundary(
-    page, live_app, skin, route
+    page, live_app, skin, route, request
 ):
     """THE SWEEP THAT NAMES NO SITE — it walks the rendered document and
     computes the claim, so a button this file never heard of is held to it.
@@ -3257,10 +3260,16 @@ def test_every_primary_button_in_the_document_carries_the_boundary(
     buttons and would leave the eleventh covered by argument alone. Its
     ground is --card / --v2-card, both members of their skin's surface tuple,
     so the argument was sound — but a covered-by-construction button is not a
-    measured one, and this is a file about measuring.
+    measured one, and this is a file about measuring. /yllapito serves that
+    dialog only to a client with no session, so it is swept from a fresh
+    context with no cookies (RING_SWEEP_ANONYMOUS).
     """
     accent = "#ffe9a8"
     plant(live_app, skin, accent=accent)
+    if route in RING_SWEEP_ANONYMOUS:
+        visitor_context = page.context.browser.new_context(viewport=VIEWPORT)
+        request.addfinalizer(visitor_context.close)
+        page = visitor_context.new_page()
     response = page.goto(f"{live_app.base_url}{route}")
     assert response.status == 200, route
     sentinels = ring_values_in(response.text(), skin)
