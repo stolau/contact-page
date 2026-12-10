@@ -492,7 +492,7 @@ def test_is_first_run_false_after_a_real_publish(app, logged_in_admin):
     try:
         assert is_first_run(c) is False
         with app.test_request_context():
-            assert login_target(c) == "/"
+            assert login_target(c) == "/muokkaa"
     finally:
         c.close()
 
@@ -520,13 +520,14 @@ def test_login_on_an_unconfigured_site_lands_on_the_wizard(app):
     assert urlparse(response.headers["Location"]).path == "/yllapito/alustus"
 
 
-def test_login_on_a_configured_site_lands_on_the_page(app, logged_in_admin):
+def test_login_on_a_configured_site_lands_in_the_editor(app, logged_in_admin):
     """The other branch of the offer — the coverage tests/test_auth.py's
-    amended assertion gave up."""
+    amended assertion gave up. A published site lands in the editor, not on
+    the public page, which shows no sign of the session (LLM-COP-51)."""
     publish_something(app, logged_in_admin)
     response = login(app.test_client())
     assert response.status_code == 302
-    assert urlparse(response.headers["Location"]).path == "/"
+    assert urlparse(response.headers["Location"]).path == "/muokkaa"
 
 
 def test_wizard_still_reachable_after_publish(app, logged_in_admin):
@@ -541,19 +542,49 @@ def test_wizard_still_reachable_after_publish(app, logged_in_admin):
 # --- the public page is not touched ----------------------------------------
 
 
-def test_the_public_page_is_untouched_by_the_wizard(app, logged_in_admin):
+def publish_style(app, style):
+    """Put `style` in the hero's draft and published payloads directly, so
+    the public page renders that skin while previous_published stays NULL
+    and the wizard's offer stays live."""
+    c = database.connect(app.config["DATABASE"])
+    try:
+        row = c.execute(
+            "SELECT id, draft, published FROM sections WHERE kind = 'hero'"
+        ).fetchone()
+        for column in ("draft", "published"):
+            payload = json.loads(row[column])
+            payload["style"] = style
+            c.execute(
+                f"UPDATE sections SET {column} = ? WHERE id = ?",
+                (json.dumps(payload, ensure_ascii=False), row["id"]),
+            )
+        c.commit()
+    finally:
+        c.close()
+
+
+@pytest.mark.parametrize("style", ["v1", "v2"])
+def test_the_public_page_is_untouched_by_the_wizard(app, logged_in_admin, style):
     """A standing contract, not an observation: GET / answers 200 with no
     redirect for an anonymous visitor AND for the logged-in admin, on the
-    unconfigured database where the offer is live. Any future
-    before_app_request hook, cookie or banner that reaches the public page
-    breaks this loudly."""
+    unconfigured database where the offer is live, and the admin is served
+    the visitor's bytes exactly, on each skin. Any future
+    before_app_request hook, cookie, banner or signed-in-only edit link
+    that reaches the public page breaks this loudly (LLM-COP-51 chose the
+    editor landing over such a link)."""
+    publish_style(app, style)
+    bodies = {}
     for label, http in (("anonymous", app.test_client()), ("admin", logged_in_admin)):
         response = http.get("/")
         assert response.status_code == 200, f"{label}: {response.status_code}"
         assert "Location" not in response.headers, label
+        bodies[label] = response.get_data()
         assert SEED_BY_KIND["hero"]["title"] in response.get_data(
             as_text=True
         ), label
+    # The skin really is the one under test, so a V2-only leak is caught.
+    assert ("style-v2.css" in bodies["anonymous"].decode()) == (style == "v2")
+    assert bodies["admin"] == bodies["anonymous"], style
 
 
 # --- the wizard writes nothing ---------------------------------------------

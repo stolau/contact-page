@@ -53,8 +53,9 @@ deployed site from being claimed by whoever finds it first.
 
 Then open `/yllapito` (the *Ylläpito* link in the page footer) and sign in.
 Because nothing has been published yet, you land on the first-run wizard at
-`/yllapito/alustus`, which walks through the basics; afterwards you can edit
-from any of three modes:
+`/yllapito/alustus`, which walks through the basics. Once the site is
+published, signing in — or the footer's *Ylläpito* link while already signed
+in — lands on `/muokkaa`. You can edit from any of three modes:
 
 | Route | What it is |
 | --- | --- |

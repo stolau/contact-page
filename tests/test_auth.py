@@ -39,6 +39,7 @@ from tests.conftest import (
     create_admin,
     element_text,
     login,
+    publish_something,
 )
 
 # --- helpers -----------------------------------------------------------------
@@ -2529,3 +2530,86 @@ def test_mint_session_will_not_write_a_session_without_an_owner():
     owner = parameters[1]
     assert owner.default is inspect.Parameter.empty
     assert owner.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+
+
+# --- where a signed-in owner lands (LLM-COP-51) ------------------------------
+#
+# Once the site is published, both sign-in paths and the footer's Ylläpito
+# link for an owner already signed in go to the editor, through one function
+# (wizard.login_target). The door at GET /yllapito is gated by the same
+# current_admin_session check require_admin makes, so anything short of a
+# live session still gets the dialog.
+
+
+def published_admin_client(admin_app):
+    """A client signed in with the password alone, on a site that has been
+    published for real (previous_published set, so not a first run)."""
+    client = admin_app.test_client()
+    assert login(client).status_code == 302
+    publish_something(admin_app, client)
+    return client
+
+
+def test_a_two_step_login_on_a_published_site_lands_in_the_editor(
+    admin_app, monkeypatch
+):
+    """The second-factor success path must not drift from login_target."""
+    published_admin_client(admin_app)
+    enrol(admin_app, monkeypatch)
+    freeze_totp(monkeypatch, LOGIN_AT)
+    client = admin_app.test_client()
+    assert login(client).status_code == 200  # the password step alone
+    response = post_code(client, code_for(LOGIN_AT))
+    assert response.status_code == 302
+    assert urlparse(response.headers["Location"]).path == "/muokkaa"
+
+
+def test_signed_in_owner_opening_yllapito_goes_to_the_editor(admin_app):
+    client = published_admin_client(admin_app)
+    for path in ("/yllapito", "/yllapito?unohtui=1"):
+        response = client.get(path)
+        assert response.status_code == 302, path
+        assert urlparse(response.headers["Location"]).path == "/muokkaa", path
+    # The target admits the request, so the door cannot loop.
+    assert client.get("/muokkaa").status_code == 200
+
+
+def test_a_pending_second_factor_gets_the_dialog_not_the_editor(
+    admin_app, monkeypatch
+):
+    """Password accepted, code not yet given: the client holds only the
+    pending cookie, which is not a session."""
+    published_admin_client(admin_app)
+    enrol(admin_app, monkeypatch)
+    freeze_totp(monkeypatch, LOGIN_AT)
+    client = admin_app.test_client()
+    first = login(client)
+    assert first.status_code == 200
+    assert pending_token_of(first)
+    response = client.get("/yllapito")
+    assert response.status_code == 200
+    assert "Location" not in response.headers
+    assert 'name="kayttajatunnus"' in response.get_data(as_text=True)
+
+
+def test_an_expired_session_cookie_gets_the_dialog_not_a_loop(admin_app):
+    client = published_admin_client(admin_app)  # remember=0
+    c = app_conn(admin_app)
+    try:
+        rewind_last_seen(c, auth.IDLE_LIMIT + 60)
+    finally:
+        c.close()
+    response = client.get("/yllapito")
+    assert response.status_code == 200
+    assert "Location" not in response.headers
+    assert 'name="kayttajatunnus"' in response.get_data(as_text=True)
+
+
+def test_signed_in_owner_on_a_never_published_site_goes_to_the_wizard(
+    admin_app,
+):
+    client = admin_app.test_client()
+    assert login(client).status_code == 302
+    response = client.get("/yllapito")
+    assert response.status_code == 302
+    assert urlparse(response.headers["Location"]).path == "/yllapito/alustus"

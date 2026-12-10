@@ -306,10 +306,18 @@ def create_app(instance_path=None):
     def yllapito():
         # The login dialog over the dimmed public page. ?unohtui=1 adds the
         # forgot-password note (the password is reset with the server CLI —
-        # no mail flow, per LLM-COP-2). An already-authenticated admin was
-        # left undecided in the spec; decision: render the dialog anyway —
-        # it is harmless, stateless, and signing in again just mints a
-        # fresh session.
+        # no mail flow, per LLM-COP-2). An already-authenticated admin goes
+        # straight to where a fresh sign-in would land, ?unohtui=1 or not
+        # (the owner's answer on LLM-COP-51). The gate is the same session
+        # check require_admin makes, so the target always admits the request
+        # and cannot loop back here; a pending second-factor cookie or a
+        # dead session still gets the dialog.
+        conn = database.connect(app.config["DATABASE"])
+        try:
+            if auth.current_admin_session(conn) is not None:
+                return redirect(login_target(conn))
+        finally:
+            conn.close()
         return render_page(
             login_dialog=True,
             forgot="unohtui" in request.args,
