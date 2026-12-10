@@ -98,8 +98,8 @@ the checkout. `instance/` is gitignored and is not backed up.
 
 The mail, proxy and retention settings (`SMTP_*`, `MAIL_*`, `TRUSTED_PROXY`,
 `MESSAGE_RETENTION_DAYS`) are read per request rather than at startup, and are
-documented under [Contact messages](#contact-messages). `HTTPS_ONLY` is read per request too —
-it is the transport switch, and it is documented under
+documented under [Contact messages](#contact-messages). `HTTPS_ONLY` is read
+per request too — it is the transport switch, and it is documented under
 [4. Terminate TLS in front of it](#4-terminate-tls-in-front-of-it).
 
 ## Secrets, and what this app logs
@@ -520,7 +520,9 @@ Both match the address with surrounding spaces and letter case ignored.
 `messages-export` prints a JSON list, oldest first, and `[]` for an address
 with no messages; it logs nothing. `messages-erase` deletes at once, with no
 prompt and whether or not retention is on, and prints only the count. The
-audit log records the count of every sweep and erasure, never an address.
+audit log records how many messages each sweep or erasure deleted, never an
+address. The exported file holds that person's messages: hand it over and
+delete it.
 
 This covers only what the site stores. Every message was also copied into
 your mailbox by the notification mail, and no setting here reaches that
