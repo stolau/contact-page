@@ -3,6 +3,9 @@ the admin inbox at /yllapito/viestit, and the mail notification.
 
 Every message is stored first and always; the SMTP notification is a
 best-effort extra whose failure never costs the visitor their message.
+The one exception is the owner's contact-form switch (LLM-COP-69): while the
+published yhteydenotto.form_off is "off", the POST answers 404 and nothing
+is stored or sent.
 
 Privacy: no message field value is ever logged — not the name, not the
 body, not the email, not the phone. Log lines carry the row id only.
@@ -49,6 +52,7 @@ from flask import (
 
 from . import auth
 from . import db as database
+from .sections import contact_dialog_copy
 
 bp = Blueprint("messages", __name__)
 
@@ -366,13 +370,25 @@ def _notify(message_id, payload):
 def post_message():
     """Take one contact message. Refusal order is pinned and each rejection
     is reachable on its own: oversize body, then the rate limit (before any
-    parsing, so garbage costs a slot too), then the JSON shape, then the
-    fields."""
+    parsing, so garbage costs a slot too), then the contact-form switch,
+    then the JSON shape, then the fields.
+
+    The switch (LLM-COP-69) is the PUBLISHED yhteydenotto.form_off: while it
+    is exactly "off" the route answers 404 and stores, mails and logs
+    nothing. A draft-only "off" refuses no visitor. It reads the flag only
+    and never sweeps (see the module docstring)."""
     length = request.content_length
     if length is not None and length > MAX_BODY_BYTES:
         return jsonify(error="too large"), 413
     if _rate_limited():
         return jsonify(error="too many requests"), 429
+    conn = _connect()
+    try:
+        form_off = contact_dialog_copy(conn)["contact_form_off"]
+    finally:
+        conn.close()
+    if form_off:
+        return jsonify(error="not found"), 404
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
         return jsonify(error="invalid json"), 400

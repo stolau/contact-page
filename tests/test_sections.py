@@ -184,7 +184,43 @@ def test_contact_dialog_copy_with_no_yhteydenotto_row_is_empty_not_an_error(
         "dialog_email_label": "",
         "dialog_message_label": "",
         "dialog_thanks": "",
+        # LLM-COP-69: no row is the form on, as it was before the flag.
+        "contact_form_off": False,
     }
+
+
+def _set_yhteydenotto_column(conn, column, edit):
+    row = conn.execute(
+        f"SELECT id, {column} AS payload FROM sections"
+        " WHERE kind = 'yhteydenotto'"
+    ).fetchone()
+    payload = json.loads(row["payload"])
+    edit(payload)
+    conn.execute(
+        f"UPDATE sections SET {column} = ? WHERE id = ?",
+        (json.dumps(payload, ensure_ascii=False), row["id"]),
+    )
+    conn.commit()
+
+
+def test_contact_dialog_copy_reads_form_off_per_column(conn):
+    """LLM-COP-69: contact_form_off is read from the column asked for, so a
+    draft "off" is seen by the editor's draft call and NOT by the default
+    (published) call POST /api/messages makes. A missing key is the form on,
+    never a raise. Planted defect this catches: the default column reading
+    draft."""
+    _seeded(conn)
+    _set_yhteydenotto_column(
+        conn, "draft", lambda p: p.__setitem__("form_off", "off")
+    )
+    _set_yhteydenotto_column(
+        conn, "published", lambda p: p.__setitem__("form_off", "")
+    )
+    assert contact_dialog_copy(conn)["contact_form_off"] is False
+    assert contact_dialog_copy(conn, "draft")["contact_form_off"] is True
+
+    _set_yhteydenotto_column(conn, "published", lambda p: p.pop("form_off"))
+    assert contact_dialog_copy(conn)["contact_form_off"] is False
 
 
 # --- the site-wide style (LLM-COP-22) ---------------------------------------

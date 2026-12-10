@@ -27,6 +27,13 @@ that is a 500 on the public page. Nothing in the app writes such a value
 the app's alone. Both reads below are guarded, the flag and the text, and
 tests/test_notice.py pins both shapes so a later refactor to
 `value in NOTICE_VALUES` or to a bare `text.strip()` is caught.
+
+LLM-COP-69 adds the contact-form switch, yhteydenotto.form_off, resolved by
+contact_form_off below on the same rules. Its polarity is the reverse of
+notice_on on purpose: only the exact value "off" turns the visitor form off,
+so an unset, corrupt or unrecognised value falls back to the form being on,
+as it was before the flag existed, and never takes the owner's contact
+channel down.
 """
 
 # The one stored value that means shown. Anything else — "", "ON", "kyllä",
@@ -34,6 +41,11 @@ tests/test_notice.py pins both shapes so a later refactor to
 # or a JSON object an API client stored — means not shown. An unrecognised
 # flag FALLS BACK; it never raises and never shows.
 NOTICE_ON = "on"
+
+# The one stored value that means the contact form is off (LLM-COP-69).
+# Anything else — "", "OFF", "off " with a stray space, a JSON object —
+# means on.
+FORM_OFF = "off"
 
 
 def notice_shown(value):
@@ -66,3 +78,12 @@ def contact_notice(payload):
     if not isinstance(text, str) or not text.strip():
         return ""
     return text
+
+
+def contact_form_off(value):
+    """True only for the exact stored flag that means the form is off.
+
+    isinstance first, as in notice_shown: a stored object or array is not
+    "off", and the comparison must not raise on it.
+    """
+    return isinstance(value, str) and value == FORM_OFF

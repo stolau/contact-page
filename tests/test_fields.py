@@ -97,6 +97,11 @@ def test_style_carries_no_field_label():
     # labelled and IS drawn: that one is the owner's sentence.
     assert FIELDS["yhteydenotto"]["notice_on"] == {"type": "plain"}
     assert FIELD_LABELS["yhteydenotto"].get("notice_on") is None
+    # LLM-COP-69's form_off, the contact-form switch: the same shape a
+    # second time on this kind. Labelling it would draw a text box whose
+    # every value but exactly "off" means on.
+    assert FIELDS["yhteydenotto"]["form_off"] == {"type": "plain"}
+    assert FIELD_LABELS["yhteydenotto"].get("form_off") is None
 
 
     # LLM-COP-25 appended a THIRD unlabelled-key candidate and deliberately
@@ -207,6 +212,9 @@ NEW_FIELD_TAILS = {
         # that switches it on.
         "notice_text",
         "notice_on",
+        # LLM-COP-69's contact-form switch, appended after the notice pair
+        # for the same reason.
+        "form_off",
     ],
     "sijainti": [
         "address",
