@@ -1,5 +1,6 @@
 """Flask application factory for the public contact page."""
 
+import json
 import os
 
 import click
@@ -14,7 +15,7 @@ from flask import (
 from markupsafe import Markup
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import auth, passwords, security, totp
+from . import auth, messages, passwords, security, totp
 from . import db as database
 from .direct_edit import bp as direct_edit_bp
 from .edit import bp as edit_bp
@@ -785,5 +786,54 @@ def create_app(instance_path=None):
         finally:
             conn.close()
         click.echo(f"cleared {removed} recorded login attempt(s)")
+
+    @app.cli.command("messages-sweep")
+    def messages_sweep():
+        """Delete contact messages older than MESSAGE_RETENTION_DAYS.
+
+        The same sweep the inbox runs when it loads, for a cron job. Run it
+        with the service's environment: without the variable it deletes
+        nothing and says so, which is the safe failure.
+        """
+        days = messages.retention_days()
+        if days is None:
+            click.echo("retention not set; nothing deleted")
+            return
+        conn = database.connect(app.config["DATABASE"])
+        try:
+            deleted = messages.sweep_expired(conn)
+        finally:
+            conn.close()
+        click.echo(f"deleted {deleted} message(s) older than {days} day(s)")
+
+    @app.cli.command("messages-erase")
+    @click.argument("email")
+    def messages_erase(email):
+        """Delete every contact message from EMAIL (an erasure request).
+
+        Matched with surrounding space and letter case ignored. Works with
+        retention off. The output and the audit row carry the count only.
+        """
+        conn = database.connect(app.config["DATABASE"])
+        try:
+            erased = messages.erase_subject(conn, email)
+        finally:
+            conn.close()
+        click.echo(f"erased {erased} message(s)")
+
+    @app.cli.command("messages-export")
+    @click.argument("email")
+    def messages_export(email):
+        """Print every contact message from EMAIL as JSON (an access request).
+
+        Matched like messages-erase, oldest first. Stdout only, for the owner
+        to redirect to a file; nothing is logged. An unknown address prints [].
+        """
+        conn = database.connect(app.config["DATABASE"])
+        try:
+            rows = messages.export_subject(conn, email)
+        finally:
+            conn.close()
+        click.echo(json.dumps(rows, ensure_ascii=False, indent=2))
 
     return app
