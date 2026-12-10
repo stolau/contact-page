@@ -172,6 +172,61 @@ def test_last_seen_at_slides_on_a_valid_request(conn, app):
     assert after >= before + 20 * 60 - 2  # slid back to ~now
 
 
+def test_mint_session_sweeps_dead_sessions_and_keeps_live_ones(
+    conn, app, monkeypatch
+):
+    # LLM-COP-53: minting a session deletes every row current_admin_session
+    # would refuse, and none it would accept. The boundary rows sit exactly
+    # where that function's comparisons flip.
+    now = 1_700_000_000
+    monkeypatch.setattr(auth, "_now", lambda: now)
+    idle = auth.IDLE_LIMIT
+    rows = {
+        # name: (remember, last_seen_at, expires_at)
+        "idle_dead": (0, now - idle - 1, None),
+        "idle_boundary": (0, now - idle, None),
+        "idle_live": (0, now - idle + 1, None),
+        "remember_expired": (1, now - 2 * 60 * 60, now - 1),
+        "remember_boundary": (1, now - 2 * 60 * 60, now),
+        "remember_live": (1, now - 2 * 60 * 60, now + 1),
+    }
+    for name, (remember, last_seen_at, expires_at) in rows.items():
+        conn.execute(
+            "INSERT INTO sessions (token_hash, user_id, created_at,"
+            " last_seen_at, remember, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                hashlib.sha256(name.encode("utf-8")).hexdigest(),
+                1,
+                last_seen_at,
+                last_seen_at,
+                remember,
+                expires_at,
+            ),
+        )
+    conn.commit()
+
+    fresh = auth.mint_session(conn, 1, remember=False)
+
+    left = {row["token_hash"] for row in session_rows(conn)}
+    survivors = {
+        name
+        for name in rows
+        if hashlib.sha256(name.encode("utf-8")).hexdigest() in left
+    }
+    assert survivors == {
+        "idle_boundary",
+        "idle_live",
+        "remember_boundary",
+        "remember_live",
+    }
+    # Every survivor is one current_admin_session still accepts, so the
+    # sweep and the acceptance rule agree on these rows, and the new
+    # session is there too.
+    for name in survivors:
+        assert session_lookup(app, conn, name) is not None, name
+    assert session_lookup(app, conn, fresh) is not None
+
+
 # --- audit log (auth.audit) --------------------------------------------------
 
 
@@ -182,6 +237,40 @@ def test_audit_keeps_only_the_newest_1000_rows(conn):
     assert len(rows) == 1000
     assert rows[0]["event"] == "event 5"  # the 5 oldest were trimmed
     assert rows[-1]["event"] == "event 1004"  # the newest survived
+
+
+def test_audit_trims_rows_older_than_max_age(conn, monkeypatch):
+    # LLM-COP-53: the owner's answer was 90 days.
+    assert auth.AUDIT_MAX_AGE == 90 * 24 * 60 * 60
+    start = 1_700_000_000
+    clock = {"now": start}
+    monkeypatch.setattr(auth, "_now", lambda: clock["now"])
+
+    auth.audit(conn, "old")
+    clock["now"] = start + auth.AUDIT_MAX_AGE - 1
+    auth.audit(conn, "middle")
+    events = [r["event"] for r in conn.execute("SELECT event FROM audit_log")]
+    assert events == ["old", "middle"]
+
+    clock["now"] = start + auth.AUDIT_MAX_AGE + 1
+    auth.audit(conn, "new")
+    events = [
+        r["event"]
+        for r in conn.execute("SELECT event FROM audit_log ORDER BY id")
+    ]
+    assert events == ["middle", "new"]
+
+
+def test_audit_count_bound_still_applies(conn, monkeypatch):
+    # LLM-COP-53: the age bound sits beside the count bound, not instead of
+    # it. Every row is fresh, so only AUDIT_KEEP can trim them.
+    monkeypatch.setattr(auth, "_now", lambda: 1_700_000_000)
+    for i in range(auth.AUDIT_KEEP + 5):
+        auth.audit(conn, f"event {i}")
+    rows = conn.execute("SELECT event FROM audit_log ORDER BY id").fetchall()
+    assert len(rows) == auth.AUDIT_KEEP
+    assert rows[0]["event"] == "event 5"
+    assert rows[-1]["event"] == f"event {auth.AUDIT_KEEP + 4}"
 
 
 # --- CLI (admin-create, admin-reset-password) --------------------------------
@@ -419,6 +508,29 @@ def test_one_failure_of_each_kind_leaves_both_audit_rows(
     assert len(failures) == 2
     assert any("(wrong password)" in e for e in failures)
     assert any("(unknown username)" in e for e in failures)
+
+
+def test_unknown_username_row_omits_the_typed_string(
+    admin_app, admin_client
+):
+    # LLM-COP-53: whatever a stranger types as a username, possibly a
+    # password in the wrong box, never reaches the audit log.
+    typed = "Salasana-12345!"
+    response = login(admin_client, username=typed, password="väärä")
+    assert response.status_code == 200
+    events = audit_events(admin_app)
+    assert not any(typed in e for e in events)
+    assert "login failed (unknown username)" in events
+
+
+def test_wrong_password_row_still_names_the_account(admin_app, admin_client):
+    # LLM-COP-53 changes only the unknown-username row: a wrong password
+    # follows a username that matched a real account, and that row keeps it.
+    login(admin_client, password="väärä")
+    assert (
+        f"login failed (wrong password) username={USERNAME}"
+        in audit_events(admin_app)
+    )
 
 
 # --- the login rate limit (LLM-COP-37) ---------------------------------------

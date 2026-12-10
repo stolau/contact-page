@@ -32,6 +32,11 @@ Failed admin logins are counted per client key in the login_attempts table
 by every worker and thread and survives a restart — the property the audit_log
 count this replaces already had, and which app/messages.py's process-local
 _rate_windows does not.
+
+Nothing here grows without bound (LLM-COP-53): audit() trims the log to the
+newest AUDIT_KEEP rows and drops rows older than AUDIT_MAX_AGE on every write,
+and mint_session sweeps the sessions current_admin_session would refuse, so a
+dead session no longer waits for its own cookie to be deleted.
 """
 
 import hashlib
@@ -50,6 +55,9 @@ SESSION_COOKIE = "admin_session"
 IDLE_LIMIT = 30 * 60  # "Istunto päättyy 30 min käyttämättömyyden jälkeen."
 REMEMBER_LIFETIME = 30 * 24 * 60 * 60  # remember-me: 30 days absolute
 AUDIT_KEEP = 1000  # the audit log keeps only the newest rows (trim on write)
+# ...and no row older than 90 days, the owner's answer on LLM-COP-53: a
+# lockout row holds a client IP, so the log keeps it no longer than that.
+AUDIT_MAX_AGE = 90 * 24 * 60 * 60
 LOGIN_FAILURE_WINDOW = 15 * 60
 LOGIN_FAILURE_THRESHOLD = 5
 
@@ -119,9 +127,21 @@ def mint_session(conn, user_id, remember):
     could not be revoked by account, and nothing would say so at the call
     site (app/db.py migration 15 has to allow NULL, so the database cannot
     say it either).
+
+    It also deletes every session that is already dead, so expired rows do
+    not wait forever for their own cookie to come back. The sweep is the
+    exact negation of current_admin_session's acceptance rule: remember=0
+    idle past IDLE_LIMIT, remember=1 past expires_at. No row that function
+    would still accept is ever swept.
     """
     token = secrets.token_urlsafe(32)
     now = _now()
+    conn.execute(
+        "DELETE FROM sessions WHERE"
+        " (remember = 0 AND last_seen_at < ?)"
+        " OR (remember = 1 AND expires_at < ?)",
+        (now - IDLE_LIMIT, now),
+    )
     expires_at = now + REMEMBER_LIFETIME if remember else None
     conn.execute(
         "INSERT INTO sessions"
@@ -209,15 +229,22 @@ def revoke_sessions_for_user(conn, user_id):
 
 
 def audit(conn, event):
-    """Append one audit event, trimming the log to the newest AUDIT_KEEP rows."""
+    """Append one audit event and trim the log on the same write.
+
+    Two bounds, both applied every time: the newest AUDIT_KEEP rows, and no
+    row older than AUDIT_MAX_AGE. A site that writes nothing for longer keeps
+    its old rows until the next event trims them.
+    """
+    now = _now()
     conn.execute(
-        "INSERT INTO audit_log (at, event) VALUES (?, ?)", (_now(), event)
+        "INSERT INTO audit_log (at, event) VALUES (?, ?)", (now, event)
     )
     conn.execute(
         "DELETE FROM audit_log WHERE id NOT IN"
         " (SELECT id FROM audit_log ORDER BY id DESC LIMIT ?)",
         (AUDIT_KEEP,),
     )
+    conn.execute("DELETE FROM audit_log WHERE at < ?", (now - AUDIT_MAX_AGE,))
     conn.commit()
 
 
