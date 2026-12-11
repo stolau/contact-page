@@ -204,9 +204,9 @@ def test_the_bodys_top_padding_is_the_top_bars_measured_height():
     symmetric, and R1 moves only the bottom one.
 
     The author ruled the other way on 2026-12-11 (LLM-COP-55's record). The
-    top bar now wraps at every width and carries the admin strip, so at 768
-    and 390 it is two or three lines tall and a 3.4rem padding leaves the top
-    of the page under it at scroll 0 — content no scroll can free. The CTA
+    top bar now wraps at every width and carries the admin strip, so it is
+    two lines tall at 768 and four at 390, and a 3.4rem padding leaves the
+    top of the page under it at scroll 0 — content no scroll can free. The CTA
     band at 1280 is freed by scrolling a few pixels. So the asymmetry no
     longer holds for the top edge: it follows the bar, measured by
     direct-edit.js into --direct-topbar-h, at every width, 1440 included.
