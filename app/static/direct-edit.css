@@ -128,8 +128,8 @@ body.direct-edit { padding: var(--direct-topbar-h, 3.4rem) 0 4.4rem; }
    stays scoped to body.direct-edit, which nothing outside /muokkaa/sivu
    carries, so the containment this file opens with still holds. The offset
    is the top bar's measured height, --direct-topbar-h, which direct-edit.js
-   keeps current (LLM-COP-55): the bar wraps at every width, so at 768 and
-   390 it is two or three lines and no literal fits every owner name. 65px,
+   keeps current (LLM-COP-55): the bar wraps at every width, so it is two
+   lines at 768 and four at 390, and no literal fits every owner name. 65px,
    the one-row height at 1280, is only the fallback before the script boots. */
 body.direct-edit .site-header { top: var(--direct-topbar-h, 65px); }
 

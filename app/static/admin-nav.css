@@ -80,13 +80,14 @@ body > .admin-nav {
 
 /* Direct edit. The bar wraps at every width (direct-edit.css), and the
    list wraps inside it like everywhere else, so at 768 and 390 the bar
-   grows by a line rather than pushing an item out of view; direct-edit.js
-   measures the bar and the page starts below it. */
+   grows (two lines at 768, four at 390) rather than pushing an item out of
+   view; direct-edit.js measures the bar and the page starts below it. */
 .direct-topbar > .admin-nav { display: contents; }
 .direct-topbar > .admin-nav > .admin-nav-signout { order: 2; margin: 0; }
 
-/* At 720 and below Poistu starts the bar's second line. The list and
-   Kirjaudu ulos follow it there, Kirjaudu ulos last. */
+/* At 720 and below the list and Kirjaudu ulos are ordered after Poistu,
+   Kirjaudu ulos last: from about 600 to 720 they share the bar's second
+   line; at 390 Poistu, the list and Kirjaudu ulos take a line each. */
 @media (max-width: 720px) {
   .direct-topbar > .admin-nav > .admin-nav-items { order: 1; }
 }

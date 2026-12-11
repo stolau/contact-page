@@ -323,8 +323,9 @@ def test_the_direct_edit_bar_covers_nothing(
     moves the body's top padding and the sticky header's `top` by that
     height. So nothing at the top of the page sits under the bar at scroll 0,
     and once scrolled the header still ends below it, every control in it
-    answering its own press — .header-contact among them where it is shown (the misclick LLM-COP-11 measured: it resolved to
-    Poistu and threw the owner out of edit mode).
+    answering its own press — .header-contact among them where it is shown
+    (the misclick LLM-COP-11 measured: it resolved to Poistu and threw the
+    owner out of edit mode).
 
     Then the same page is resized 1440 -> `width` in place, with no reload:
     a height written once at boot would still hold the one-row bar."""
