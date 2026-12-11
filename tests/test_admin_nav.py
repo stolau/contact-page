@@ -119,7 +119,7 @@ def strip_of(html):
 
 
 def nav_block(html):
-    match = re.search(r'<nav class="admin-nav".*?</nav>', html, re.S)
+    match = re.search(r'<nav class="admin-nav".*?</nav>', html, re.DOTALL)
     assert match is not None
     return match.group(0)
 
