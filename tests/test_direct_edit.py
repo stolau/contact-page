@@ -595,6 +595,13 @@ EXCLUDED_SCALARS = {
         " Ilmoitus row (Näytä ilmoitus), a checkbox that can emit nothing"
         " but \"on\" or \"\"."
     ),
+    # LLM-COP-69's contact-form switch, notice_on's shape.
+    ("yhteydenotto", "form_off"): (
+        "not content — it names whether the visitor message form is on at"
+        " all, so there is no element whose text it is. No FIELD_LABELS"
+        " entry either: the schema-driven form would draw a text box whose"
+        " every value but exactly \"off\" app/notice.py reads as on."
+    ),
     # LLM-COP-28's twelve: image, image_alt and image_shape on each of the
     # four editorial kinds. Twelve rows and twelve reasons, no cross
     # references — the standard USR-COP-4's pair set directly above. They
@@ -801,7 +808,9 @@ EXCLUDED_SCALARS = {
 # == scalar-count invariant at the end of the test is what checks the
 # arithmetic afterwards.
 BOUND_SCALAR_COUNT = 23
-EXCLUDED_SCALAR_COUNT = 28
+# LLM-COP-69 excluded yhteydenotto.form_off, so EXCLUDED_SCALAR_COUNT moved
+# by one and BOUND_SCALAR_COUNT did not: no template binds the flag.
+EXCLUDED_SCALAR_COUNT = 29
 
 
 def test_every_scalar_field_is_bound_or_excluded(direct_html):

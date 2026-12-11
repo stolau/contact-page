@@ -2198,3 +2198,84 @@ def test_a_consentless_post_is_refused_by_name_whichever_form_sent_it(
     assert response.status_code == 400, case
     assert response.get_json()["error"] == "consent is required", case
     assert stored(app) == [], case
+
+
+# --- LLM-COP-69: the contact-form switch -------------------------------------
+
+
+def _set_contact_form_off(app, column, value):
+    """Write yhteydenotto.form_off into ONE column, leaving the other as it
+    is, so the test can tell a published "off" from a draft-only one."""
+    c = database.connect(app.config["DATABASE"])
+    try:
+        row = c.execute(
+            f"SELECT id, {column} AS payload FROM sections"
+            " WHERE kind = 'yhteydenotto'"
+        ).fetchone()
+        stored_payload = json.loads(row["payload"])
+        stored_payload["form_off"] = value
+        c.execute(
+            f"UPDATE sections SET {column} = ? WHERE id = ?",
+            (json.dumps(stored_payload, ensure_ascii=False), row["id"]),
+        )
+        c.commit()
+    finally:
+        c.close()
+
+
+def test_post_while_published_off_is_404_and_stores_nothing(
+    app, client, monkeypatch
+):
+    """While the PUBLISHED form_off is "off", POST /api/messages answers
+    404 {"error": "not found"} and stores and mails nothing. A draft-only
+    "off" refuses no visitor, and the oversize and rate-limit refusals still
+    come first. Planted defects this catches: the check placed after _store,
+    or reading the draft column."""
+    notified = []
+    monkeypatch.setattr(
+        messages, "_notify", lambda *args: notified.append(args)
+    )
+
+    # Draft-only "off": the visitor is answered as today.
+    _set_contact_form_off(app, "draft", "off")
+    assert post(client).status_code == 201
+    assert len(stored(app)) == 1
+    assert len(notified) == 1
+
+    # Published "off": refused, nothing stored, nothing mailed.
+    _set_contact_form_off(app, "published", "off")
+    response = post(client)
+    assert response.status_code == 404
+    assert response.get_json() == {"error": "not found"}
+    assert len(stored(app)) == 1
+    assert len(notified) == 1
+    # The switch comes before the JSON shape and the fields: a body that is
+    # not JSON, and a JSON body whose fields are invalid, are 404 too, never
+    # 400. Planted defect this catches: the check moved below _validate.
+    not_json = client.post(
+        "/api/messages", data=b"not json", content_type="application/json"
+    )
+    assert not_json.status_code == 404
+    assert post(client, payload(consent=False)).status_code == 404
+
+    # An oversize body is still refused 413, before the switch is read.
+    oversize = client.post(
+        "/api/messages",
+        data=b"x" * (messages.MAX_BODY_BYTES + 1),
+        content_type="application/json",
+    )
+    assert oversize.status_code == 413
+
+    # The rate limit still comes first: four posts above took four slots,
+    # the remaining ones are refused 404, and the next arrival 429s.
+    for i in range(messages.RATE_LIMIT - 4):
+        assert post(client).status_code == 404, i
+    assert post(client).status_code == 429
+    assert len(stored(app)) == 1
+    assert len(notified) == 1
+
+    # Back on: a published "" takes messages again.
+    messages.reset_rate_limiter()
+    _set_contact_form_off(app, "published", "")
+    assert post(client).status_code == 201
+    assert len(stored(app)) == 2

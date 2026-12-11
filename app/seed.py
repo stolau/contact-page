@@ -206,6 +206,9 @@ SEED_SECTIONS = [
             # in app/sectionlist.py behaving as it does for every other key.
             "notice_text": "",
             "notice_on": "",
+            # The contact-form switch (LLM-COP-69): "" is on, as it always
+            # was; only "off" turns the visitor form off.
+            "form_off": "",
         },
     ),
     (
