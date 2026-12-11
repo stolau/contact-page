@@ -113,6 +113,36 @@ def test_leaving_the_section_list_keeps_the_last_keystrokes(
     assert hero_draft(live_app)["kicker"] == "RIVIN NÄPÄYTYKSET"
 
 
+def test_the_section_list_waits_for_the_row_save_to_land(
+    page, expect, live_app
+):
+    """The wait itself, not only the flush: the row's PUT is held at the
+    network, and while it is held the strip press must not leave. Without
+    this, a handler that sends the save and leaves at once would pass the
+    keystroke test above whenever the request happened to reach the server
+    before the page unloaded."""
+    held = []
+    page.route("**/api/sections/*/draft", lambda route: held.append(route))
+
+    page.goto(f"{live_app.base_url}/muokkaa/osiot")
+    row = page.locator(".section-row[data-kind='hero']")
+    row.locator(".row-edit-button").click()
+    editor = row.locator(".expanded-editor")
+    expect(editor).to_be_visible()
+    field_input(page, "Yläotsikko", editor).fill("PIDÄTETTY")
+    with page.expect_request("**/api/sections/*/draft"):
+        strip_link(page, "Viestit").click()
+    assert len(held) == 1
+    # An absence can only be shown over time: a handler that does not wait
+    # navigates on the same tick as the click, long before this elapses.
+    page.wait_for_timeout(1000)
+    assert page.url == f"{live_app.base_url}/muokkaa/osiot"
+
+    held[0].continue_()
+    page.wait_for_url(f"{live_app.base_url}/yllapito/viestit")
+    assert hero_draft(live_app)["kicker"] == "PIDÄTETTY"
+
+
 def test_a_failed_save_keeps_the_owner_on_the_panel(page, expect, live_app):
     """The other half: a save the server refuses leaves draft and lastSaved
     apart, and then a press in the strip does not leave — the owner stays
@@ -173,31 +203,96 @@ def test_the_strip_raises_no_csp_violation(watched, expect, live_app, path):
 @pytest.mark.parametrize("width", [390, 768])
 @pytest.mark.parametrize("path", SCREENS)
 def test_the_strip_fits_narrow_widths(page, expect, live_app, path, width):
-    """Every strip item and Kirjaudu ulos has a box inside the viewport, and
+    """Every strip item and Kirjaudu ulos can be brought fully into view, and
     the strip adds no horizontal overflow.
 
-    Measured against the same page with the strip removed, not against the
-    viewport alone: /muokkaa and /muokkaa/osiot are already wider than 390
-    on the base (their .edit-topbar does not wrap; 528 and 476 px measured
-    before this change), which no strip can fix and this test must not hide.
+    In the direct-edit bar the list is one row that scrolls sideways (so the
+    fixed bar keeps its height), so an item there counts only once it has
+    been scrolled into view and lies wholly inside the list's own visible
+    box — a box merely inside the viewport could still be clipped away.
+
+    Overflow is measured against the same page with the strip removed, not
+    against the viewport alone: /muokkaa and /muokkaa/osiot are already wider
+    than 390 on the base (their .edit-topbar does not wrap; 528 and 476 px
+    measured before this change), which no strip can fix and this test must
+    not hide.
     """
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(f"{live_app.base_url}{path}")
-    expect(page.locator(".admin-nav")).to_be_visible()
+    expect(page.locator(".admin-nav-signout button")).to_be_visible()
 
     boxes = page.evaluate("""() => Array.from(document.querySelectorAll(
         '.admin-nav .admin-nav-item, .admin-nav-signout button'
-    )).map(e => { const r = e.getBoundingClientRect();
-                  return [e.textContent.trim(), r.left, r.right, r.width, r.height]; })""")
+    )).map(e => {
+        const list = e.closest('.admin-nav-items');
+        e.scrollIntoView({block: 'nearest', inline: 'nearest'});
+        const r = e.getBoundingClientRect();
+        const clip = list ? list.getBoundingClientRect()
+                          : {left: 0, right: innerWidth};
+        return [e.textContent.trim(), r.left, r.right, r.width, r.height,
+                clip.left, clip.right];
+    })""")
     assert [b[0] for b in boxes] == [
         "Paneeli", "Sivu", "Osiot", "Viestit", "Kirjaudu ulos"
     ]
-    for text, left, right, w, h in boxes:
+    for text, left, right, w, h, clip_left, clip_right in boxes:
         assert w > 0 and h > 0, (path, width, text)
         assert left >= 0 and right <= width, (path, width, text, left, right)
+        # One pixel of slack: scrollLeft is whole pixels, boxes are not.
+        assert left >= clip_left - 1 and right <= clip_right + 1, (
+            path, width, text, left, right, clip_left, clip_right
+        )
 
     with_strip = page.evaluate("document.documentElement.scrollWidth")
     without = page.evaluate("""() => {
         document.querySelector('.admin-nav').remove();
         return document.documentElement.scrollWidth; }""")
     assert with_strip <= max(width, without), (path, width, with_strip, without)
+
+
+# --- the fixed direct-edit bar keeps its height -----------------------------
+
+
+@pytest.mark.parametrize("width", [768, 390])
+def test_the_direct_edit_bar_does_not_grow(page, expect, live_app, width):
+    """.direct-topbar is position: fixed over a body padding and a
+    .site-header `top: 65px` measured for the bar without the strip
+    (direct-edit.css). At 768 the bar must end where the public header
+    starts. At 390 the bar already wraps to two lines on the base (94 px,
+    past the header's 65), so there the bar may be no taller than the same
+    page with the strip removed."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(f"{live_app.base_url}/muokkaa/sivu")
+    expect(page.locator(".admin-nav-signout button")).to_be_visible()
+
+    measure = """() => [
+        document.querySelector('.direct-topbar').getBoundingClientRect().bottom,
+        document.querySelector('.site-header').getBoundingClientRect().top]"""
+    bar, header = page.evaluate(measure)
+    if width == 768:
+        assert bar <= header + 0.5, (bar, header)
+    page.evaluate("document.querySelector('.admin-nav').remove()")
+    bar_without, _ = page.evaluate(measure)
+    assert bar <= bar_without + 0.5, (width, bar, bar_without)
+
+
+# --- Kirjaudu ulos sits last, as drawn ---------------------------------------
+
+
+@pytest.mark.parametrize("path,before", [
+    ("/muokkaa/sivu", ".direct-poistu"),
+    ("/yllapito/viestit", ".site-header > a.button"),
+])
+def test_kirjaudu_ulos_is_last_in_the_bar(page, expect, live_app, path, before):
+    """At 1440, as the accepted designs draw it: after Esikatsele and Poistu
+    on /muokkaa/sivu (design 0632d26a…), after Etusivulle in the inbox
+    (design eebc8611…), and with the four items still beside the title."""
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"{live_app.base_url}{path}")
+    sign_out = page.locator(".admin-nav-signout button")
+    expect(sign_out).to_be_visible()
+    out = sign_out.bounding_box()
+    other = page.locator(before).bounding_box()
+    items = page.locator(".admin-nav-items").bounding_box()
+    assert out["x"] >= other["x"] + other["width"], (out, other)
+    assert items["x"] < 400, items

@@ -7,8 +7,10 @@
    every fill from currentColor. Kirjaudu ulos is a plain .button.secondary,
    drawn by whichever of those sheets the screen already has.
 
-   It wraps rather than overflows: the items and the sign-out form wrap to
-   further lines at 390 and 768, and nothing is pinned. */
+   It never overflows: on its own row and in the inbox the items and the
+   sign-out form wrap to further lines at narrow widths; in the fixed
+   direct-edit bar the items are one row that scrolls sideways instead (see
+   the end of this file). Nothing is pinned. */
 
 .admin-nav {
   display: flex;
@@ -25,11 +27,6 @@ body > .admin-nav {
   padding: 0.35rem 1.5rem;
   border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
 }
-
-/* The inbox header's title carries `margin-right: auto` (style.css); a
-   growing strip takes that space instead, so the items sit beside the title
-   and Kirjaudu ulos beside Etusivulle, as drawn. */
-.site-header > .admin-nav { flex-grow: 1; }
 
 .admin-nav-items {
   display: flex;
@@ -60,4 +57,53 @@ body > .admin-nav {
 
 .admin-nav-signout {
   margin: 0 0 0 auto;
+}
+
+/* In the inbox header and the direct-edit bar the strip is drawn split: the
+   items beside the title, Kirjaudu ulos last, after the bar's own buttons
+   (Etusivulle; Esikatsele and Poistu). The <nav> gives up its box so its
+   list and its form become items of that bar, and the form is ordered last. */
+
+/* Inbox. The title carries `margin-right: auto` (style.css); the growing
+   list takes that space instead, so the items sit beside the title. Below
+   721 the header does not wrap and cannot hold four pieces side by side, so
+   the strip keeps its own box there: the items wrap inside it, with
+   Kirjaudu ulos under them, before Etusivulle. */
+@media (min-width: 721px) {
+  .site-header > .admin-nav { display: contents; }
+  .site-header > .admin-nav > .admin-nav-items { flex-grow: 1; }
+  .site-header > .admin-nav > .admin-nav-signout { order: 1; margin: 0; }
+}
+@media (max-width: 720px) {
+  .site-header > .admin-nav { flex-grow: 1; }
+}
+
+/* Direct edit. The bar is position: fixed over a body padding and a
+   .site-header `top` measured for its old height (direct-edit.css), so the
+   strip must not make it taller. The list is one row that scrolls sideways
+   rather than wrapping. It starts from nothing and takes the bar's free
+   space (nearly all of it, beside the bar's own flex: 1 spacer), so nothing
+   else in the bar is ever squeezed: a breadcrumb shrunk by a fraction of a
+   pixel wraps, and that is what made the bar taller. */
+.direct-topbar > .admin-nav { display: contents; }
+.direct-topbar > .admin-nav > .admin-nav-items {
+  flex: 1000 1 0;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow-x: auto;
+  /* A visible scrollbar would add its own height to the bar. The row still
+     scrolls by touch, trackpad and keyboard focus. */
+  scrollbar-width: none;
+}
+.direct-topbar > .admin-nav > .admin-nav-signout { order: 2; margin: 0; }
+
+/* At 720 and below the bar wraps (direct-edit.css), with Poistu alone on
+   its second line. The list and Kirjaudu ulos join Poistu there, so the bar
+   keeps its two lines; the list's 6rem basis is what lets the three fit
+   on one line at 390. */
+@media (max-width: 720px) {
+  .direct-topbar > .admin-nav > .admin-nav-items {
+    order: 1;
+    flex: 1 1 6rem;
+  }
 }
