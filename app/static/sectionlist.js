@@ -26,6 +26,9 @@
  * The row buttons are wired by one delegated click listener on the list
  * rather than per row: swapping .row-head out from under per-row
  * listeners would quietly unwire every refreshed row.
+ *
+ * A press in the admin strip (_admin_nav.html) waits for every open row's
+ * pending save before it leaves, as Julkaise does before it publishes.
  */
 (function () {
   "use strict";
@@ -511,6 +514,47 @@
     });
     Promise.all(pending).then(publishNow);
   });
+
+  /* ---- the admin strip (LLM-COP-55) ---- */
+
+  // A press in the strip — another screen or Kirjaudu ulos — waits for
+  // every open row's pending autosave, as Julkaise does, then leaves. A row
+  // whose save failed keeps draft and lastSaved apart, and then the owner
+  // stays, with that row's own error note.
+  function leaveAfterSave(leave) {
+    var pending = [];
+    Object.keys(editors).forEach(function (id) {
+      var editor = editors[id];
+      var landing = editor.autosave.flush() || editor.saveInFlight;
+      if (landing) pending.push(landing);
+    });
+    Promise.all(pending).then(function () {
+      var unsaved = Object.keys(editors).some(function (id) {
+        var editor = editors[id];
+        return JSON.stringify(editor.draft) !== JSON.stringify(editor.lastSaved);
+      });
+      if (!unsaved) leave();
+    }, function () {});
+  }
+
+  var adminNav = document.querySelector(".admin-nav");
+  if (adminNav) {
+    adminNav.addEventListener("click", function (event) {
+      var link = event.target.closest("a[href]");
+      if (!link) return;
+      event.preventDefault();
+      leaveAfterSave(function () {
+        window.location = link.href;
+      });
+    });
+    adminNav.addEventListener("submit", function (event) {
+      var signOut = event.target;
+      event.preventDefault();
+      leaveAfterSave(function () {
+        signOut.submit();
+      });
+    });
+  }
 
   function publishNow() {
     return fetch("/api/publish", {

@@ -1119,3 +1119,48 @@ def test_bold_and_link_edit_stores_clean_reads_back_and_publishes_sanitized(
     assert "alert(1)" not in public
     assert "<script>alert" not in public
     assert "<b>" not in public
+
+
+# --- LLM-COP-50: the contact-form switch in direct edit ----------------------
+
+
+@pytest.mark.parametrize("style", ["v1", "v2"])
+def test_draft_off_changes_direct_edit_not_public(direct_admin, app, style):
+    """A draft form_off "off" takes all three openers and the dialog out of
+    /muokkaa/sivu, in either skin (Perus and Kuvallinen), and leaves the
+    public page as it is until Julkaise. hero-cta-contact.AC2 on
+    v2-cp-main-direct-edit, and direct-cta-contact on cp-main-direct-edit.
+
+    While the form is off, hero.contact_label and yhteydenotto.send_label
+    lose their in-place binding here, because the buttons that carry them are
+    not in the document. That is accepted (LLM-COP-50): both stay editable in
+    the side panel at /muokkaa, and the binding returns with the form.
+
+    Planted defect this catches: page_v2.html's hero CTA left unwrapped."""
+    hero = copy.deepcopy(SEED_BY_KIND["hero"])
+    hero["style"] = style
+    contact = copy.deepcopy(SEED_BY_KIND["yhteydenotto"])
+    contact["form_off"] = "off"
+    for kind, payload in (("hero", hero), ("yhteydenotto", contact)):
+        row_id = stored_row(app, kind)["id"]
+        response = direct_admin.put(
+            f"/api/sections/{row_id}/draft", json=payload, headers=JSON_ACCEPT
+        )
+        assert response.status_code == 200, kind
+
+    direct = direct_admin.get(DIRECT_URL).get_data(as_text=True)
+    assert "direct-edit.js" in direct  # the real direct-edit page
+    assert ("v2-header" in direct) == (style == "v2")
+    assert cta_contact_count(direct) == 0
+    for trace in ("header-contact", "contact-dialog"):
+        assert trace not in direct, trace
+    assert 'data-field="contact_label"' not in direct
+    assert 'data-field="send_label"' not in direct
+    # The card's own fields stay bound.
+    for field in ("phone", "email", "body", "caveat"):
+        assert f'data-field="{field}"' in direct, field
+
+    public = direct_admin.get("/").get_data(as_text=True)
+    assert cta_contact_count(public) == 2
+    assert "header-contact" in public
+    assert "contact-dialog" in public

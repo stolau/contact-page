@@ -87,8 +87,13 @@ body.direct-edit [data-field]:focus {
   background: rgba(31, 111, 92, 0.07);
 }
 
-/* Room for the two fixed bars. */
-body.direct-edit { padding: 3.4rem 0 4.4rem; }
+/* Room for the two fixed bars. The top edge is the top bar's measured
+   height: direct-edit.js watches .direct-topbar with a ResizeObserver and
+   writes --direct-topbar-h on <body> (LLM-COP-55), because the bar wraps and
+   its height follows the width, the owner's name and the admin strip. The
+   fallback is the old literal, so before the script boots the page is laid
+   out as it always was. */
+body.direct-edit { padding: var(--direct-topbar-h, 3.4rem) 0 4.4rem; }
 
 /* --- top bar --- */
 
@@ -99,6 +104,7 @@ body.direct-edit { padding: 3.4rem 0 4.4rem; }
   right: 0;
   z-index: 30;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.7rem;
   padding: 0.55rem 1.5rem;
@@ -120,12 +126,12 @@ body.direct-edit { padding: 3.4rem 0 4.4rem; }
    Body padding cannot reach this: `top` is a viewport offset and padding
    does not move a sticky one. Only the header's own `top` does. The rule
    stays scoped to body.direct-edit, which nothing outside /muokkaa/sivu
-   carries, so the containment this file opens with still holds. 65px is the
-   top bar's measured height; at phone widths the bar is 94 and the rule
-   still helps rather than hurts (clipped 39 -> 29, and the header hit-tests
-   to itself again), so it ships with no media wrapper. Like the 175px
-   below it is a content-dependent literal — see there. */
-body.direct-edit .site-header { top: 65px; }
+   carries, so the containment this file opens with still holds. The offset
+   is the top bar's measured height, --direct-topbar-h, which direct-edit.js
+   keeps current (LLM-COP-55): the bar wraps at every width, so it is two
+   lines at 768 and four at 390, and no literal fits every owner name. 65px,
+   the one-row height at 1280, is only the fallback before the script boots. */
+body.direct-edit .site-header { top: var(--direct-topbar-h, 65px); }
 
 /* One of the two fills that KEEP the owner's raw pick (LLM-COP-42), and
    the exclusion is a decision rather than an omission. The dot renders at
@@ -284,7 +290,8 @@ body.direct-edit .site-header { top: 65px; }
 .direct-publishbar .button { font-size: 0.85rem; padding: 0.35rem 1rem; }
 
 @media (max-width: 720px) {
-  .direct-topbar, .direct-publishbar { flex-wrap: wrap; gap: 0.4rem; }
+  .direct-topbar { gap: 0.4rem; }
+  .direct-publishbar { flex-wrap: wrap; gap: 0.4rem; }
   .direct-hint { display: none; }
 
   /* The 4.4rem reserved above was set against the publish bar's IDLE
@@ -300,21 +307,17 @@ body.direct-edit .site-header { top: 65px; }
      structurally one row at 54px and 70.4 already over-reserves, which is
      why this stays inside the media query.
 
-     Only the bottom edge moves, deliberately. Raising padding-top instead
-     is a measured regression: it shifts the whole document down and slides
-     the hero CTA into the fixed publish bar's band at viewport heights 900
-     and 905 that are clickable today. Bottom padding extends where the
-     document ends without moving anything above it — .cta-contact's
-     document offset is 877 before and after — which is exactly why this
-     edge is safe to touch and the top one is not.
+     The top edge is not set here: it follows the top bar's measured
+     height at every width (see "Room for the two fixed bars" above). That
+     was not always so. LLM-COP-11 kept it at 3.4rem because raising it
+     slides the hero CTA into the publish bar's band at viewport heights 900
+     and 905 at 1280; but a band a scroll frees is a lesser fault than
+     content under the top bar at scroll 0, which no scroll frees, and the
+     author ruled so on 2026-12-11 (LLM-COP-55).
 
-     The honest limit: 175, and the 65 above it, are content-dependent
-     literals. The top bar renders `{{ owner_name }} · ylläpitäjä`
-     (direct_edit_chrome.html:21) and .direct-errors can populate at
-     runtime, so a long name or a live error changes both heights. The
-     robust version measures the bars at runtime and sets custom properties
-     from JS — that is direct-edit.js, which this unit's lane forbids, so it
-     stays deferred under LLM-COP-11 with these measurements rather than
-     being claimed by an artifact that does not cover it. */
+     The honest limit: 175 is a content-dependent literal. .direct-errors
+     can populate at runtime, so a live error changes the publish bar's
+     height. Only the top bar is measured (LLM-COP-55); measuring this one
+     the same way would retire the literal. */
   body.direct-edit { padding-bottom: 175px; }
 }

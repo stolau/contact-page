@@ -19,6 +19,7 @@
     <span class="direct-dot" aria-hidden="true"></span>
     <span class="direct-mode">Muokkaustila</span>
     <span class="direct-breadcrumb">{{ owner_name }} · ylläpitäjä</span>
+    {% include "_admin_nav.html" %}
     <span class="direct-topbar-spacer"></span>
     <a class="direct-esikatsele" href="{{ url_for('edit.esikatselu') }}">Esikatsele</a>
     <button type="button" class="button secondary direct-poistu">Poistu</button>

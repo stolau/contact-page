@@ -1874,3 +1874,22 @@ def test_the_shared_form_builder_really_does_return_nothing():
     body = source[source.index("function createSectionForm"):]
     body = body[: body.index("window.createSectionForm = createSectionForm")]
     assert not re.search(r"\breturn\s+(?!;)", body[body.index("mount.text"):])
+
+
+# --- LLM-COP-50: the contact-form switch and the preview cards ---------------
+
+
+def test_section_list_preview_keeps_both_buttons(logged_in_admin, app):
+    """The preview cards render page.html's own macros through
+    _section_row.html's `{% import "page.html" as public with context %}`,
+    where contact_form_off is never bound. The templates test
+    `not contact_form_off`, so an unbound name renders the hero CTA and the
+    card's button, as before the switch existed. Planted defect this
+    catches: an on-polarity name (`{% if contact_form_on %}`) in the macro,
+    which is falsy when unbound and would strip the buttons from every
+    preview card."""
+    for kind in ("hero", "yhteydenotto"):
+        response = logged_in_admin.get(f"/muokkaa/osiot/rivi/{row_id(app, kind)}")
+        assert response.status_code == 200, kind
+        fragment = response.get_data(as_text=True)
+        assert re.search(r'class="[^"]*\bcta-contact\b[^"]*"', fragment), kind

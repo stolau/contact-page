@@ -140,8 +140,9 @@ def contact_dialog_copy(conn, column="published"):
     switch, flat.
 
     Read from the yhteydenotto row by kind and *ignoring state*, for the same
-    reason site_chrome ignores it: contact_dialog.html is included
-    unconditionally and is opened from the header button, the hero CTA and
+    reason site_chrome ignores it: contact_dialog.html is included whatever
+    the section's state (only the contact-form switch leaves it out,
+    LLM-COP-50) and is opened from the header button, the hero CTA and
     the contact card's button, so hiding the Yhteydenotto section must not
     strip the dialog's labels. A missing row or missing keys give empty
     strings — a pre-migration or blank row must not raise.

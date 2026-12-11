@@ -8,6 +8,7 @@
 </head>
 <body>
 
+{% include "_admin_nav.html" %}
 <header class="edit-topbar">
   <span class="topbar-mode">Muokkaustila</span>
   <span class="topbar-page">Etusivu</span>
@@ -149,6 +150,23 @@
       <label class="ilmoitus-row" hidden>
         <input type="checkbox" class="ilmoitus-toggle">
         <span class="ilmoitus-text">Näytä ilmoitus</span>
+      </label>
+
+      {# The contact-form switch (LLM-COP-50). yhteydenotto.form_off is a
+         flag like notice_on, with no FIELD_LABELS entry, so this row is its
+         only editor. Checked means the form is ON: the box reads "show the
+         message form", and app/notice.py turns the form off only for the
+         exact stored value "off". Labelled Näytä viestilomake rather than
+         Yhteydenottolomake, which is the SECTION's name — the section, its
+         phone, email and text all stay when the form is off.
+
+         Directly under the notice toggle and shown by the same mechanism
+         (edit.js's refreshFormRow, only while Yhteydenottolomake is open).
+         Its classes are its own, for the strict-locator reason the comment
+         above gives. #}
+      <label class="viestilomake-row" hidden>
+        <input type="checkbox" class="viestilomake-toggle">
+        <span class="viestilomake-text">Näytä viestilomake</span>
       </label>
 
       <div class="muut-osiot">
