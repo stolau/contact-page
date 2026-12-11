@@ -249,7 +249,9 @@ body {
   padding: 0.7rem 0.9rem;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
-  margin-bottom: 1.2rem;
+  /* The gap to the contact-form switch directly below (LLM-COP-50), as the
+     accepted designs draw it; the two rows are only ever shown together. */
+  margin-bottom: 0.55rem;
   cursor: pointer;
 }
 /* The same collision the rule above solves, and it is owed the moment the

@@ -695,10 +695,10 @@
       // rest of the draft, or the panel claims a notice the store says is
       // off. Again no visibility argument, for the same reason.
       refreshNoticeRow();
-      // The contact-form switch is a writer of `draft` too, with the same
-      // optimistic tick and the same debt.
+      // And the same debt for the contact-form switch, the fifth writer of
+      // `draft`, with the same optimistic tick.
       refreshFormRow();
-      // And the same debt for the shape row, the fifth writer of `draft`:
+      // And the same debt for the shape row, the sixth writer of `draft`:
       // setShape marks optimistically, so a mark left by a failed save has to
       // go back with the rest of the draft. Again no visibility argument, for
       // the same reason.
