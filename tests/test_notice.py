@@ -30,7 +30,12 @@ owns the decision, not the rendering of it.
 
 import pytest
 
-from app.notice import NOTICE_ON, contact_notice, notice_shown
+from app.notice import (
+    NOTICE_ON,
+    contact_form_off,
+    contact_notice,
+    notice_shown,
+)
 
 TEXT = "Valitettavasti tällä hetkellä ei ole aikoja"
 # The author's second example, and it is in here on purpose: it is a PROMISE,
@@ -160,3 +165,29 @@ def test_a_payload_that_is_not_a_dict_renders_nothing_rather_than_raising(
     this function's whole contract is that it never raises, and a contract
     with an untested edge is a comment."""
     assert contact_notice(value) == ""
+
+
+# --- LLM-COP-69: the contact-form switch -------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value,off",
+    [
+        ("off", True),
+        ("", False),
+        (None, False),
+        ({}, False),
+        ([], False),
+        ("OFF", False),
+        ("off ", False),
+        ("1", False),
+        ("on", False),
+    ],
+)
+def test_contact_form_off_only_for_exact_off(value, off):
+    """Only the exact stored "off" turns the visitor form off. A corrupt or
+    unrecognised value falls back to on and never raises, so it cannot take
+    the owner's contact channel down. Planted defect this catches: a
+    `.strip().lower()` in the resolver, which turns "OFF" and "off " off
+    (and raises on {} and [])."""
+    assert contact_form_off(value) is off

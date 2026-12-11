@@ -1,0 +1,27 @@
+{
+ "base": "fbf79e0e4d3d1aeaaaba075968e8d8f04c82b420",
+ "diff": "bc5f37d44c3494402eac5b9731e176dd9ac7bcb2ae40c09b8d87bcdce92f323c",
+ "floor": [],
+ "mode": "all",
+ "paths": [
+  ".probaimpera/diagram.md",
+  "app/db.py",
+  "app/fields.py",
+  "app/messages.py",
+  "app/notice.py",
+  "app/sections.py",
+  "app/seed.py",
+  "tests/conftest.py",
+  "tests/test_db.py",
+  "tests/test_direct_edit.py",
+  "tests/test_fields.py",
+  "tests/test_messages.py",
+  "tests/test_notice.py",
+  "tests/test_prechange_upgrade.py",
+  "tests/test_sections.py",
+  "tests/test_seed.py"
+ ],
+ "reason": "tests/conftest.py: a test setup file",
+ "rules": "1578.1",
+ "tests": []
+}

@@ -2,6 +2,7 @@
 
 import json
 
+from .notice import contact_form_off
 from .palette import palette_css
 from .styles import resolve_style
 
@@ -135,14 +136,19 @@ def site_chrome(conn, column="published"):
 
 
 def contact_dialog_copy(conn, column="published"):
-    """The contact dialog's four owner-set strings, flat.
+    """The contact dialog's four owner-set strings, and the contact-form
+    switch, flat.
 
     Read from the yhteydenotto row by kind and *ignoring state*, for the same
     reason site_chrome ignores it: contact_dialog.html is included
-    unconditionally and is opened from the header button and both hero CTAs,
-    so hiding the Yhteydenotto section must not strip the dialog's labels. A
-    missing row or missing keys give empty strings — a pre-migration or blank
-    row must not raise.
+    unconditionally and is opened from the header button, the hero CTA and
+    the contact card's button, so hiding the Yhteydenotto section must not
+    strip the dialog's labels. A missing row or missing keys give empty
+    strings — a pre-migration or blank row must not raise.
+
+    contact_form_off (LLM-COP-69) is a bool, True only when the column's
+    form_off is exactly "off" (app/notice.py); a missing row or key is False,
+    the form on. POST /api/messages reads it from the published column.
 
     Returned as flat scalars, never a dict, exactly as site_chrome is: page.html
     is imported as a macro module by _section_row.html with a context that binds
@@ -165,6 +171,7 @@ def contact_dialog_copy(conn, column="published"):
         "dialog_email_label": payload.get("email_label", ""),
         "dialog_message_label": payload.get("message_label", ""),
         "dialog_thanks": payload.get("thanks", ""),
+        "contact_form_off": contact_form_off(payload.get("form_off")),
     }
 
 
