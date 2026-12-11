@@ -288,3 +288,22 @@ def test_second_seed_call_inserts_nothing(conn):
     after = [tuple(row) for row in _rows(conn)]
     assert len(before) == 6
     assert after == before
+
+
+def test_the_seed_leaves_the_contact_form_on(conn):
+    """LLM-COP-69: yhteydenotto.form_off is seeded "", the form on, and as
+    the kind's last key. Written out rather than derived from FIELDS, so a
+    seed that shipped "off" — a fresh site with no way to be contacted —
+    goes red here."""
+    seed_if_empty(conn)
+    (published, draft) = conn.execute(
+        "SELECT published, draft FROM sections WHERE kind = 'yhteydenotto'"
+    ).fetchone()
+    for column, text in (("published", published), ("draft", draft)):
+        payload = json.loads(text)
+        assert payload["form_off"] == "", column
+        assert list(payload)[-3:] == [
+            "notice_text",
+            "notice_on",
+            "form_off",
+        ], column

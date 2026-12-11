@@ -334,6 +334,25 @@ MIGRATED_12_YHTEYDENOTTO_WITH_AN_OWNERS_LABEL = (
 )
 
 
+def twelve_era_yhteydenotto_keys():
+    """The yhteydenotto keys migration 12 leaves: the declared schema minus
+    the one key a later migration appends after it (migration 16's form_off,
+    LLM-COP-69). The trailing key is asserted, not assumed, so a schema that
+    grows elsewhere fails here instead of agreeing with any tail at all."""
+    declared = list(FIELDS["yhteydenotto"])
+    assert declared[-1] == "form_off"
+    return declared[:-1]
+
+
+# --- LLM-COP-69's migration 16: the contact-form switch ---------------------
+#
+# Migration 12's literal plus form_off "" before the closing brace — a splice
+# of a frozen literal, never a round trip through the code under test. Like
+# every backfill here the default is "", so this pins the serialiser and the
+# key order; the value is pinned in tests/test_db.py.
+MIGRATED_16_YHTEYDENOTTO = MIGRATED_12_YHTEYDENOTTO[:-1] + ', "form_off": ""}'
+
+
 # --- LLM-COP-28's migration 14: every editorial band gets its own picture ---
 #
 # The same discipline the whole module keeps, applied to the newest link:
@@ -674,7 +693,7 @@ def test_the_frozen_v6_install_upgrades_with_every_badge_unchanged(tmp_path):
     database.migrate(conn)
 
     (version,) = conn.execute("PRAGMA user_version").fetchone()
-    assert version == len(database.MIGRATIONS) == 15
+    assert version == len(database.MIGRATIONS) == 16
     stored = rows_by_kind(conn)
     for kind, row in stored.items():
         assert badge(row["state"], row["draft"], row["published"]) == (
@@ -837,8 +856,8 @@ def test_migration_8_appends_its_keys_to_every_frozen_row_byte_for_byte(
             ]
             declared = declared[:-4]
         if kind == "yhteydenotto":
-            assert declared[-2:] == ["notice_text", "notice_on"]
-            declared = declared[:-2]
+            assert declared[-3:] == ["notice_text", "notice_on", "form_off"]
+            declared = declared[:-3]
         if kind in MIGRATION_14_KINDS:
             assert declared[-3:] == ["image", "image_alt", "image_shape"], kind
             declared = declared[:-3]
@@ -1133,7 +1152,8 @@ def test_migration_12_rewrites_the_frozen_yhteydenotto_text_byte_for_byte(
     # claim about the keys and not a second spelling of the splice.
     payload = json.loads(row["draft"])
     assert list(payload)[-2:] == ["notice_text", "notice_on"]
-    assert list(payload) == list(FIELDS["yhteydenotto"])
+    # Migration 12's own keys: form_off is migration 16's, not run here.
+    assert list(payload) == twelve_era_yhteydenotto_keys()
     # The rename did not MOVE the key it rewrote: assignment to an existing
     # key leaves it where it was, and a pop-then-set would put send_label
     # last instead. Said in terms of the position, so a failure names the
@@ -1220,7 +1240,8 @@ def test_migration_12_leaves_a_send_label_the_owner_already_wrote(tmp_path):
     # on the two missing keys.
     assert upgraded["notice_text"] == ""
     assert upgraded["notice_on"] == ""
-    assert list(upgraded) == list(FIELDS["yhteydenotto"])
+    # Migration 12's own keys: form_off is migration 16's, not run here.
+    assert list(upgraded) == twelve_era_yhteydenotto_keys()
     assert row["draft"] == row["published"]
     conn.close()
 
@@ -1309,8 +1330,8 @@ def test_migration_12_is_idempotent(tmp_path):
     # The first pass really did reach the yhteydenotto row — otherwise a
     # second pass matching it would be true of a migration that does nothing
     # at all. migrate() runs the whole chain, so the expectation is the last
-    # splice for this kind.
-    assert first["yhteydenotto"][3] == MIGRATED_12_YHTEYDENOTTO
+    # splice for this kind — migration 16's since LLM-COP-69.
+    assert first["yhteydenotto"][3] == MIGRATED_16_YHTEYDENOTTO
 
     database._migration_12(conn)
 
@@ -1956,6 +1977,63 @@ def test_migration_15_leaves_the_frozen_install_byte_for_byte_unchanged(
     # ever issued.
     (sessions,) = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()
     assert sessions == 0
+    conn.close()
+
+
+def test_migration_16_appends_form_off_to_the_frozen_yhteydenotto_byte_for_byte(
+    tmp_path,
+):
+    """LLM-COP-69's migration over the real stored text, _migration_7 through
+    _migration_15 called directly first so _migration_16 is the last thing
+    that touches the store.
+
+    yhteydenotto's draft and published must equal MIGRATED_12_YHTEYDENOTTO
+    spliced with `, "form_off": ""` before its closing brace — a pure string
+    transform of a frozen literal — so a serialiser change in the migration
+    (separators, ensure_ascii, sort_keys) shows up as a diff against the
+    owner's own text. Every other row is spliced from the frozen literals as
+    the migration-15 test does, and every badge is compared to the
+    hard-coded FROZEN_BADGES.
+    """
+    assert MIGRATED_16_YHTEYDENOTTO.endswith(', "form_off": ""}')
+    assert MIGRATED_16_YHTEYDENOTTO.count('"form_off"') == 1
+
+    conn = upgraded_to_14(tmp_path / "sixteen.sqlite3")
+    database._migration_15(conn)
+    # The precondition: the row is where migration 12 left it.
+    assert rows_by_kind(conn)["yhteydenotto"]["draft"] == (
+        MIGRATED_12_YHTEYDENOTTO
+    )
+
+    database._migration_16(conn)
+
+    stored = rows_by_kind(conn)
+    assert stored["yhteydenotto"]["draft"] == MIGRATED_16_YHTEYDENOTTO
+    assert stored["yhteydenotto"]["published"] == MIGRATED_16_YHTEYDENOTTO
+    assert stored["hero"]["draft"] == MIGRATED_11_HERO_DRAFT
+    assert stored["hero"]["published"] == MIGRATED_11_HERO_DRAFT
+    for kind, _position, _state, draft, published, previous in FROZEN_V6_ROWS:
+        assert stored[kind]["previous_published"] == previous, kind
+        if kind not in MIGRATION_14_KINDS:
+            continue
+        eight = MIGRATION_8_SUFFIXES[kind]
+        after_8_draft = draft[:-1] + eight
+        after_8_published = published[:-1] + eight
+        assert stored[kind]["draft"] == (
+            after_8_draft[:-1] + MIGRATION_14_BLANK_SUFFIX
+        ), kind
+        assert stored[kind]["published"] == (
+            after_8_published[:-1] + MIGRATION_14_BLANK_SUFFIX
+        ), kind
+    for kind, row in stored.items():
+        assert badge(row["state"], row["draft"], row["published"]) == (
+            FROZEN_BADGES[kind]
+        ), kind
+    # The upgraded payload is the declared schema, so the owner's first save
+    # is a no-op.
+    assert list(json.loads(stored["yhteydenotto"]["draft"])) == list(
+        FIELDS["yhteydenotto"]
+    )
     conn.close()
 
 

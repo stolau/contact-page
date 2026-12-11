@@ -929,6 +929,55 @@ def _migration_15(conn):
     )
 
 
+def _migration_16(conn):
+    # The contact-form switch (LLM-COP-69): yhteydenotto.form_off, appended
+    # last to the payload in all three columns. "" is the value that
+    # reproduces the page the install rendered a moment before the upgrade —
+    # _migration_8's rule — because app/notice.py turns the form off only
+    # for exactly "off".
+    #
+    # The backfill is needed, not tidy: validate_payload (app/sanitize.py)
+    # 400s a payload short of a declared key, so a stored row without
+    # form_off would refuse the owner's next save. previous_published is
+    # included because restore copies it verbatim into draft
+    # (app/sectionlist.py).
+    #
+    # The literal is FROZEN and no app.fields or app.seed is imported, for
+    # the reason _migration_4 states. setdefault APPENDS and never
+    # overwrites, so a backfilled row's key order equals FIELDS declaration
+    # order and a row that already carries the key is byte-untouched by
+    # construction. Every column gets the same constant suffix, so the map
+    # is injective and draft == published before implies it after: no badge
+    # moves. Only the yhteydenotto row is read; every other kind is left
+    # entirely alone.
+    defaults = {"form_off": ""}
+    columns = ("draft", "published", "previous_published")
+    rows = conn.execute(
+        "SELECT id, draft, published, previous_published FROM sections"
+        " WHERE kind = 'yhteydenotto'"
+    ).fetchall()
+    for row in rows:
+        # Indexed positionally: a migration must not depend on the caller
+        # having set sqlite3.Row (app/db.py:110-113).
+        section_id = row[0]
+        for offset, column in enumerate(columns, start=1):
+            text = row[offset]
+            if not text:
+                continue
+            payload = json.loads(text)
+            for key, value in defaults.items():
+                payload.setdefault(key, value)
+            new_text = json.dumps(payload, ensure_ascii=False)
+            # _migration_5's convention: a row already carrying the key is
+            # byte-untouched by construction, not merely by luck.
+            if new_text == text:
+                continue
+            conn.execute(
+                f"UPDATE sections SET {column} = ? WHERE id = ?",
+                (new_text, section_id),
+            )
+
+
 MIGRATIONS = [
     _migration_1,
     _migration_2,
@@ -945,6 +994,7 @@ MIGRATIONS = [
     _migration_13,
     _migration_14,
     _migration_15,
+    _migration_16,
 ]
 
 

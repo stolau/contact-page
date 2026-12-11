@@ -48,6 +48,7 @@ import pytest
 from app import db as database
 from app import messages
 from app.seed import SEED_SECTIONS
+from tests import conftest
 from tests.conftest import (
     assert_absent_from_app,
     edit_published_payload,
@@ -1271,6 +1272,101 @@ def test_messages_sweep_without_a_period_says_so(app, clock, monkeypatch):
     assert stored(app) == []
 
 
+def test_retention_value_with_surrounding_whitespace_turns_retention_on(
+    app, clock, monkeypatch
+):
+    # An operator's environment file often carries a trailing space; the
+    # value counts after .strip().
+    monkeypatch.setenv(RETENTION, " 30 ")
+    insert_message(
+        app, "Vanha", "vanha", "a@esimerkki.fi", None, clock.t - 31 * DAY
+    )
+    recent = insert_message(
+        app, "Uusi", "uusi", "b@esimerkki.fi", None, clock.t - DAY
+    )
+
+    assert messages.retention_days() == 30
+    assert sweep(app) == 1
+    assert [row["id"] for row in stored(app)] == [recent]
+
+
+@pytest.mark.parametrize(
+    "value", ["²", "٣٠"], ids=["superscript-two", "arabic-indic-thirty"]
+)
+def test_non_ascii_digits_leave_retention_off_and_the_inbox_up(
+    app, clock, logged_in_admin, monkeypatch, value
+):
+    # str.isdigit() is True for both: int("²") raises, int("٣٠") is 30.
+    monkeypatch.setenv(RETENTION, value)
+    ancient = insert_message(
+        app, "Vanha", "vanha", "a@esimerkki.fi", None, clock.t - 400 * DAY
+    )
+
+    assert messages.retention_days() is None
+    assert sweep(app) == 0
+    assert [row["id"] for row in stored(app)] == [ancient]
+
+    assert logged_in_admin.get(INBOX).status_code == 200
+    assert [row["id"] for row in stored(app)] == [ancient]
+
+
+def test_a_period_before_the_epoch_deletes_nothing_and_does_not_crash(
+    app, clock, logged_in_admin, monkeypatch
+):
+    # days * DAY_SECONDS puts the cutoff far below SQLite's 64-bit range:
+    # binding it would raise OverflowError.
+    monkeypatch.setenv(RETENTION, "99999999999999999999")
+    ancient = insert_message(app, "Vanha", "vanha", "a@esimerkki.fi", None, 1)
+    recent = insert_message(
+        app, "Uusi", "uusi", "b@esimerkki.fi", None, clock.t - DAY
+    )
+
+    assert sweep(app) == 0
+    assert [row["id"] for row in stored(app)] == [ancient, recent]
+
+    result = cli(app, "messages-sweep")
+    assert result.exit_code == 0, result.output
+
+    assert logged_in_admin.get(INBOX).status_code == 200
+    assert [row["id"] for row in stored(app)] == [ancient, recent]
+
+
+def test_erasing_an_unknown_address_writes_no_audit_row(app, clock):
+    other = insert_message(app, "Matti", "kolme", "matti@esim.fi", None, clock.t)
+    before = audit_events(app)
+
+    result = cli(app, "messages-erase", "nobody@esim.fi")
+
+    assert result.exit_code == 0, result.output
+    assert result.output == "erased 0 message(s)\n"
+    assert audit_events(app) == before
+    assert [row["id"] for row in stored(app)] == [other]
+
+
+def test_erase_matches_the_whole_address_not_a_part_of_it(app, clock):
+    # "aija@esim.fi" is a substring of "maija@esim.fi": a part-match would
+    # export and erase Maija's messages along with Aija's.
+    maija = insert_message(app, "Maija", "yksi", "maija@esim.fi", None, clock.t)
+    aija = insert_message(app, "Aija", "kaksi", "aija@esim.fi", None, clock.t)
+
+    exported = cli(app, "messages-export", "aija@esim.fi")
+    assert exported.exit_code == 0, exported.output
+    assert [row["id"] for row in json.loads(exported.stdout)] == [aija]
+
+    result = cli(app, "messages-erase", "aija@esim.fi")
+
+    assert result.exit_code == 0, result.output
+    assert result.output == "erased 1 message(s)\n"
+    assert [row["id"] for row in stored(app)] == [maija]
+
+
+def test_the_ambient_scrub_names_message_retention_days():
+    # Spelled out rather than through RETENTION, so a rename of either side
+    # is caught. Only this file scrubs it per test; the inbox GETs in
+    # test_auth, test_page and tests/browser rely on the session scrub.
+    assert "MESSAGE_RETENTION_DAYS" in conftest._AMBIENT_NAMES
+
+
 # --- the dialog: local, attribute-aware instruments --------------------------
 
 
@@ -2102,3 +2198,84 @@ def test_a_consentless_post_is_refused_by_name_whichever_form_sent_it(
     assert response.status_code == 400, case
     assert response.get_json()["error"] == "consent is required", case
     assert stored(app) == [], case
+
+
+# --- LLM-COP-69: the contact-form switch -------------------------------------
+
+
+def _set_contact_form_off(app, column, value):
+    """Write yhteydenotto.form_off into ONE column, leaving the other as it
+    is, so the test can tell a published "off" from a draft-only one."""
+    c = database.connect(app.config["DATABASE"])
+    try:
+        row = c.execute(
+            f"SELECT id, {column} AS payload FROM sections"
+            " WHERE kind = 'yhteydenotto'"
+        ).fetchone()
+        stored_payload = json.loads(row["payload"])
+        stored_payload["form_off"] = value
+        c.execute(
+            f"UPDATE sections SET {column} = ? WHERE id = ?",
+            (json.dumps(stored_payload, ensure_ascii=False), row["id"]),
+        )
+        c.commit()
+    finally:
+        c.close()
+
+
+def test_post_while_published_off_is_404_and_stores_nothing(
+    app, client, monkeypatch
+):
+    """While the PUBLISHED form_off is "off", POST /api/messages answers
+    404 {"error": "not found"} and stores and mails nothing. A draft-only
+    "off" refuses no visitor, and the oversize and rate-limit refusals still
+    come first. Planted defects this catches: the check placed after _store,
+    or reading the draft column."""
+    notified = []
+    monkeypatch.setattr(
+        messages, "_notify", lambda *args: notified.append(args)
+    )
+
+    # Draft-only "off": the visitor is answered as today.
+    _set_contact_form_off(app, "draft", "off")
+    assert post(client).status_code == 201
+    assert len(stored(app)) == 1
+    assert len(notified) == 1
+
+    # Published "off": refused, nothing stored, nothing mailed.
+    _set_contact_form_off(app, "published", "off")
+    response = post(client)
+    assert response.status_code == 404
+    assert response.get_json() == {"error": "not found"}
+    assert len(stored(app)) == 1
+    assert len(notified) == 1
+    # The switch comes before the JSON shape and the fields: a body that is
+    # not JSON, and a JSON body whose fields are invalid, are 404 too, never
+    # 400. Planted defect this catches: the check moved below _validate.
+    not_json = client.post(
+        "/api/messages", data=b"not json", content_type="application/json"
+    )
+    assert not_json.status_code == 404
+    assert post(client, payload(consent=False)).status_code == 404
+
+    # An oversize body is still refused 413, before the switch is read.
+    oversize = client.post(
+        "/api/messages",
+        data=b"x" * (messages.MAX_BODY_BYTES + 1),
+        content_type="application/json",
+    )
+    assert oversize.status_code == 413
+
+    # The rate limit still comes first: four posts above took four slots,
+    # the remaining ones are refused 404, and the next arrival 429s.
+    for i in range(messages.RATE_LIMIT - 4):
+        assert post(client).status_code == 404, i
+    assert post(client).status_code == 429
+    assert len(stored(app)) == 1
+    assert len(notified) == 1
+
+    # Back on: a published "" takes messages again.
+    messages.reset_rate_limiter()
+    _set_contact_form_off(app, "published", "")
+    assert post(client).status_code == 201
+    assert len(stored(app)) == 2

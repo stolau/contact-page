@@ -1569,7 +1569,10 @@ def test_migration_12_backfills_previous_published(tmp_path):
         payload = json.loads(row[column])
         assert payload["notice_text"] == "", column
         assert payload["notice_on"] == "", column
-        assert list(payload)[-2:] == ["notice_text", "notice_on"], column
+        # Migration 12's own pair, so the keys a later migration appends
+        # after it (migration 16's form_off) do not move this fence.
+        twelve_era = [key for key in payload if key != "form_off"]
+        assert twelve_era[-2:] == ["notice_text", "notice_on"], column
         # ...and the rename reached all three too. previous_published is the
         # column that matters here: a restore copies it into draft verbatim,
         # so a third column still reading "Lähetä" would put the old word
@@ -1757,7 +1760,10 @@ def test_migration_12_keeps_a_notice_the_owner_already_wrote(tmp_path):
     )
     before = tuple(_yhteydenotto_row(c))
 
-    database.migrate(c)
+    # _migration_12 directly rather than migrate(): since LLM-COP-69 the
+    # ladder goes on to migration 16, which appends form_off and so moves
+    # these bytes for a reason that is not migration 12's.
+    database._migration_12(c)
 
     assert tuple(_yhteydenotto_row(c)) == before
     row = _yhteydenotto_row(c)
@@ -1999,7 +2005,7 @@ def test_migration_15_writes_no_section_payload(tmp_path):
     c.close()
 
 
-def test_the_migration_head_is_fifteen(tmp_path):
+def test_the_migration_head_is_sixteen(tmp_path):
     """The head, named literally here and in one other place.
 
     Every other version assertion in this file is written as
@@ -2012,11 +2018,12 @@ def test_the_migration_head_is_fifteen(tmp_path):
     It is not quite alone, and LLM-COP-38 corrected this line rather than
     carrying its inaccuracy forward: the second literal head is
     tests/test_prechange_upgrade.py's frozen-v6 upgrade test, which asserts
-    `version == len(database.MIGRATIONS) == 15`. Both move together, and a
+    `version == len(database.MIGRATIONS) == 16`. Both move together, and a
     re-grep for the number is what proves there is no third.
 
     It did that job for LLM-COP-30, again for USR-COP-4, again for
-    LLM-COP-39, again for LLM-COP-28 and again for LLM-COP-38, each of which
+    LLM-COP-39, again for LLM-COP-28, again for LLM-COP-38 and again for
+    LLM-COP-69, each of which
     found it red and moved it here rather than silencing it. Rename it with
     the number, so the test's name keeps stating the head instead of a head
     it used to have.
@@ -2034,7 +2041,7 @@ def test_the_migration_head_is_fifteen(tmp_path):
     both landed, neither number moved, and the reserved no-op that had been
     holding slot 12 was deleted rather than renumbered.
     """
-    assert len(database.MIGRATIONS) == 15
+    assert len(database.MIGRATIONS) == 16
     assert database.MIGRATIONS[8] is database._migration_9
     assert database.MIGRATIONS[9] is database._migration_10
     assert database.MIGRATIONS[10] is database._migration_11
@@ -2048,9 +2055,93 @@ def test_the_migration_head_is_fifteen(tmp_path):
     # Appended, not renumbered, and named by index here so that appending it
     # is what this line says rather than merely what happened.
     assert database.MIGRATIONS[14] is database._migration_15
+    # LLM-COP-69's contact-form switch, yhteydenotto.form_off.
+    assert database.MIGRATIONS[15] is database._migration_16
 
     c = database.connect(str(tmp_path / "head.sqlite3"))
     database.migrate(c)
     (version,) = c.execute("PRAGMA user_version").fetchone()
-    assert version == 15
+    assert version == 16
+    c.close()
+
+
+# --- migration 16: the contact-form switch (LLM-COP-69) ---------------------
+
+
+def _v15_database(path, payload, previous=None):
+    """A database at exactly version 15, with one yhteydenotto row in the
+    given payload — migration 16's. The slice and the PRAGMA are literals,
+    for the reason _v11_database states."""
+    c = database.connect(str(path))
+    for migration in database.MIGRATIONS[:15]:
+        migration(c)
+    c.execute("PRAGMA user_version = 15")
+    text = json.dumps(payload, ensure_ascii=False)
+    c.execute(
+        "INSERT INTO sections (kind, position, state, draft, published,"
+        " previous_published) VALUES ('yhteydenotto', 1, 'published', ?, ?, ?)",
+        (text, text, previous),
+    )
+    c.commit()
+    return c
+
+
+def _v15_yhteydenotto_payload():
+    """The v11 payload plus migration 12's two notice keys, written out as
+    migration 12 appends them — the shape a version-15 store holds."""
+    payload = _v11_yhteydenotto_payload()
+    payload["send_label"] = "Ota yhteyttä"
+    payload["notice_text"] = ""
+    payload["notice_on"] = ""
+    return payload
+
+
+def test_migration_16_backfills_form_off(tmp_path):
+    """All three columns gain form_off "" as their LAST key, the result is a
+    payload the owner's next save accepts, and draft and published move
+    together so no badge moves. Planted defect this catches: a backfill of
+    draft alone, which flips Julkaistu to Luonnos and leaves published and
+    previous_published short of a declared key."""
+    older = _v15_yhteydenotto_payload()
+    older[_OWNER_MARKER["yhteydenotto"]] = _RESTORABLE_MARKER
+    c = _v15_database(
+        tmp_path / "v15.sqlite3",
+        _v15_yhteydenotto_payload(),
+        previous=json.dumps(older, ensure_ascii=False),
+    )
+    before = _yhteydenotto_row(c)
+    # The premise: nothing carries the key yet.
+    for column in ("draft", "published", "previous_published"):
+        assert "form_off" not in json.loads(before[column]), column
+
+    database.migrate(c)
+
+    row = _yhteydenotto_row(c)
+    for column in ("draft", "published", "previous_published"):
+        payload = json.loads(row[column])
+        assert payload["form_off"] == "", column
+        assert list(payload)[-1] == "form_off", column
+        assert list(payload) == list(FIELDS["yhteydenotto"]), column
+        assert validate_payload("yhteydenotto", payload)[1] == {}, column
+    previous = json.loads(row["previous_published"])
+    assert previous[_OWNER_MARKER["yhteydenotto"]] == _RESTORABLE_MARKER
+    assert row["draft"] == row["published"]
+    assert badge(row["state"], row["draft"], row["published"]) == "Julkaistu"
+    c.close()
+
+
+def test_migration_16_leaves_a_row_that_already_holds_the_key_untouched(
+    tmp_path,
+):
+    """setdefault, not assignment: a row that already says "off" keeps it,
+    byte for byte, so an owner's switch survives a re-run."""
+    payload = _v15_yhteydenotto_payload()
+    payload["form_off"] = "off"
+    c = _v15_database(tmp_path / "v15off.sqlite3", payload)
+    before = tuple(_yhteydenotto_row(c))
+
+    database._migration_16(c)
+
+    assert tuple(_yhteydenotto_row(c)) == before
+    assert json.loads(_yhteydenotto_row(c)["published"])["form_off"] == "off"
     c.close()

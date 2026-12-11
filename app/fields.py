@@ -201,6 +201,11 @@ FIELDS = {
         # have to refuse; its editor is the panel's own Ilmoitus row.
         "notice_text": {"type": "plain"},
         "notice_on": {"type": "plain"},
+        # LLM-COP-69: the contact-form switch. A FLAG like notice_on, and
+        # unlabelled for the same reason: exactly "off" means the visitor
+        # message form is off, anything else means on (app/notice.py
+        # resolves it). Appended last, by the same rule as the notice keys.
+        "form_off": {"type": "plain"},
     },
     "sijainti": {
         "address": {"type": "plain"},
@@ -304,6 +309,7 @@ FIELD_LABELS = {
         "caveat": "Huomautus",
         # Labelled, so the generated form draws it — last, because it is
         # declared last. Its flag, notice_on, is NOT labelled: see FIELDS.
+        # Neither is form_off (LLM-COP-69), the contact-form switch.
         "notice_text": "Ilmoitusteksti",
     },
     "sijainti": {
