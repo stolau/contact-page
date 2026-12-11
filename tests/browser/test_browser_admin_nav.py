@@ -5,7 +5,8 @@ form, driven by pressing the strip. tests/test_admin_nav.py proves the
 served markup on every admin screen; this file proves what only a browser
 can: that Kirjaudu ulos signs out, that leaving an autosaving editor through
 the strip keeps the last keystrokes, that the strip raises no CSP violation,
-and that it stays on screen at 390 and 768 wide.
+that it stays on screen at 390 and 768 wide, and that the direct-edit bar,
+grown by it, covers nothing.
 
 Spec addresses: cp-admin-inbox-topbar sign-out.AC3 (and its twin in the
 admin-nav region LLM-COP-55 adds to cp-main-edit, cp-main-edit-sections and
@@ -15,7 +16,12 @@ own classes.
 
 import pytest
 
-from tests.browser.conftest import VIEWPORT, hero_draft
+from tests.browser.conftest import (
+    V2_STYLESHEET,
+    VIEWPORT,
+    hero_draft,
+    set_hero_draft_style,
+)
 from tests.conftest import ADMIN_PASSWORD, ADMIN_USERNAME
 
 SCREENS = ["/muokkaa", "/muokkaa/osiot", "/muokkaa/sivu", "/yllapito/viestit"]
@@ -199,17 +205,35 @@ def test_the_strip_raises_no_csp_violation(watched, expect, live_app, path):
 
 # --- it fits at 390 and 768 ---------------------------------------------------
 
+# Whether `e` is drawn where it is and nothing covers it: a non-zero box
+# wholly inside the viewport, and the browser's own hit test at its centre
+# lands on it or inside it. What the owner's finger asks, without scrolling.
+REACHABLE = """e => {
+    const r = e.getBoundingClientRect();
+    const hit = document.elementFromPoint(
+        r.left + r.width / 2, r.top + r.height / 2);
+    return {
+        text: e.textContent.trim(),
+        cls: String(e.className),
+        box: [r.left, r.top, r.right, r.bottom],
+        inside: r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0
+            && r.right <= innerWidth && r.bottom <= innerHeight,
+        hit: !!hit && (hit === e || e.contains(hit)),
+        on: hit ? hit.tagName + '.' + hit.className : null
+    };
+}"""
+
 
 @pytest.mark.parametrize("width", [390, 768])
 @pytest.mark.parametrize("path", SCREENS)
 def test_the_strip_fits_narrow_widths(page, expect, live_app, path, width):
-    """Every strip item and Kirjaudu ulos can be brought fully into view, and
-    the strip adds no horizontal overflow.
+    """On a fresh load, with nothing scrolled, every strip item and Kirjaudu
+    ulos is on screen and is what a press at its centre reaches.
 
-    In the direct-edit bar the list is one row that scrolls sideways (so the
-    fixed bar keeps its height), so an item there counts only once it has
-    been scrolled into view and lies wholly inside the list's own visible
-    box — a box merely inside the viewport could still be clipped away.
+    Nothing is scrolled into view first: the page and every list are
+    asserted at scroll 0, so an item pushed out sideways, clipped by an
+    overflow box or covered by another element is a failure, never a thing
+    a scroll could rescue.
 
     Overflow is measured against the same page with the strip removed, not
     against the viewport alone: /muokkaa and /muokkaa/osiot are already wider
@@ -221,27 +245,19 @@ def test_the_strip_fits_narrow_widths(page, expect, live_app, path, width):
     page.goto(f"{live_app.base_url}{path}")
     expect(page.locator(".admin-nav-signout button")).to_be_visible()
 
-    boxes = page.evaluate("""() => Array.from(document.querySelectorAll(
-        '.admin-nav .admin-nav-item, .admin-nav-signout button'
-    )).map(e => {
-        const list = e.closest('.admin-nav-items');
-        e.scrollIntoView({block: 'nearest', inline: 'nearest'});
-        const r = e.getBoundingClientRect();
-        const clip = list ? list.getBoundingClientRect()
-                          : {left: 0, right: innerWidth};
-        return [e.textContent.trim(), r.left, r.right, r.width, r.height,
-                clip.left, clip.right];
-    })""")
-    assert [b[0] for b in boxes] == [
+    assert page.evaluate("window.scrollX") == 0
+    assert page.evaluate("""() => Array.from(
+        document.querySelectorAll('.admin-nav-items'), e => e.scrollLeft)
+    """) == [0]
+
+    found = page.locator(
+        ".admin-nav .admin-nav-item, .admin-nav-signout button"
+    ).evaluate_all(f"els => els.map({REACHABLE})")
+    assert [f["text"] for f in found] == [
         "Paneeli", "Sivu", "Osiot", "Viestit", "Kirjaudu ulos"
     ]
-    for text, left, right, w, h, clip_left, clip_right in boxes:
-        assert w > 0 and h > 0, (path, width, text)
-        assert left >= 0 and right <= width, (path, width, text, left, right)
-        # One pixel of slack: scrollLeft is whole pixels, boxes are not.
-        assert left >= clip_left - 1 and right <= clip_right + 1, (
-            path, width, text, left, right, clip_left, clip_right
-        )
+    for f in found:
+        assert f["inside"] and f["hit"], (path, width, f)
 
     with_strip = page.evaluate("document.documentElement.scrollWidth")
     without = page.evaluate("""() => {
@@ -250,30 +266,87 @@ def test_the_strip_fits_narrow_widths(page, expect, live_app, path, width):
     assert with_strip <= max(width, without), (path, width, with_strip, without)
 
 
-# --- the fixed direct-edit bar keeps its height -----------------------------
+# --- the direct-edit bar grows, and the page starts below it ----------------
 
 
+def covered(page):
+    """What the fixed .direct-topbar may cover, read at the current scroll:
+    the bar against the public header, the body's top padding against the
+    bar, and every visible link and button in .site-header."""
+    return page.evaluate(f"""() => {{
+        const bar = document.querySelector('.direct-topbar')
+            .getBoundingClientRect();
+        const header = document.querySelector('.site-header');
+        return {{
+            scrolled: window.scrollY,
+            bar: bar.bottom,
+            barHeight: bar.height,
+            header: header.getBoundingClientRect().top,
+            padding: parseFloat(getComputedStyle(document.body).paddingTop),
+            controls: Array.from(header.querySelectorAll('a, button'))
+                .filter(e => e.getClientRects().length
+                    && getComputedStyle(e).visibility === 'visible')
+                .map({REACHABLE}),
+        }};
+    }}""")
+
+
+def assert_covers_nothing(page, label):
+    top = covered(page)
+    assert top["scrolled"] == 0, (label, top)
+    assert top["bar"] <= top["header"] + 0.5, (label, top)
+    assert top["padding"] >= top["barHeight"] - 0.5, (label, top)
+    assert top["controls"], (label, "no control in .site-header")
+    for control in top["controls"]:
+        assert control["hit"], (label, control)
+
+    page.evaluate("window.scrollTo(0, 600)")
+    scrolled = covered(page)
+    # Unscrolled, the header is not yet under the bar: a page too short to
+    # scroll would pass for the wrong reason.
+    assert scrolled["scrolled"] > 0, (label, scrolled)
+    assert scrolled["bar"] <= scrolled["header"] + 0.5, (label, scrolled)
+    # .header-contact among them wherever it is shown (not at 390).
+    assert scrolled["controls"], (label, "no control in .site-header")
+    for control in scrolled["controls"]:
+        assert control["hit"], (label, control)
+    page.evaluate("window.scrollTo(0, 0)")
+
+
+@pytest.mark.parametrize("skin", ["v1", "v2"])
 @pytest.mark.parametrize("width", [768, 390])
-def test_the_direct_edit_bar_does_not_grow(page, expect, live_app, width):
-    """.direct-topbar is position: fixed over a body padding and a
-    .site-header `top: 65px` measured for the bar without the strip
-    (direct-edit.css). At 768 the bar must end where the public header
-    starts. At 390 the bar already wraps to two lines on the base (94 px,
-    past the header's 65), so there the bar may be no taller than the same
-    page with the strip removed."""
+def test_the_direct_edit_bar_covers_nothing(
+    page, expect, live_app, skin, width
+):
+    """The bar wraps at 768 and 390 and grows (the author's 2026-12-11
+    decision on LLM-COP-55); direct-edit.js measures it, and direct-edit.css
+    moves the body's top padding and the sticky header's `top` by that
+    height. So nothing at the top of the page sits under the bar at scroll 0,
+    and once scrolled the header still ends below it, every control in it
+    answering its own press — .header-contact among them where it is shown (the misclick LLM-COP-11 measured: it resolved to
+    Poistu and threw the owner out of edit mode).
+
+    Then the same page is resized 1440 -> `width` in place, with no reload:
+    a height written once at boot would still hold the one-row bar."""
+    set_hero_draft_style(live_app, skin)
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(f"{live_app.base_url}/muokkaa/sivu")
+    expect(page.locator(V2_STYLESHEET)).to_have_count(1 if skin == "v2" else 0)
     expect(page.locator(".admin-nav-signout button")).to_be_visible()
+    assert_covers_nothing(page, (skin, width, "load"))
 
-    measure = """() => [
-        document.querySelector('.direct-topbar').getBoundingClientRect().bottom,
-        document.querySelector('.site-header').getBoundingClientRect().top]"""
-    bar, header = page.evaluate(measure)
-    if width == 768:
-        assert bar <= header + 0.5, (bar, header)
-    page.evaluate("document.querySelector('.admin-nav').remove()")
-    bar_without, _ = page.evaluate(measure)
-    assert bar <= bar_without + 0.5, (width, bar, bar_without)
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"{live_app.base_url}/muokkaa/sivu")
+    expect(page.locator(".admin-nav-signout button")).to_be_visible()
+    one_row = covered(page)["barHeight"]
+    page.set_viewport_size({"width": width, "height": 900})
+    # A ResizeObserver reports in the frame after layout; two frames is
+    # past it.
+    page.evaluate("""() => new Promise(done => requestAnimationFrame(
+        () => requestAnimationFrame(done)))""")
+    grown = covered(page)["barHeight"]
+    assert grown > one_row, (skin, width, one_row, grown)
+    assert_covers_nothing(page, (skin, width, "resized"))
 
 
 # --- Kirjaudu ulos sits last, as drawn ---------------------------------------

@@ -59,6 +59,21 @@
 
   document.body.classList.add("direct-edit");
 
+  // The fixed top bar wraps, so its height follows the width, the owner's
+  // name and the admin strip (LLM-COP-55). direct-edit.css offsets the body's
+  // top padding and the sticky .site-header by --direct-topbar-h; this keeps
+  // it at the bar's real height through a wrap, a font load or a resize.
+  // Written through CSSOM, never a style attribute (style-src-attr 'none').
+  var topbar = query(".direct-topbar");
+  if (topbar && window.ResizeObserver) {
+    new ResizeObserver(function () {
+      document.body.style.setProperty(
+        "--direct-topbar-h",
+        topbar.getBoundingClientRect().height + "px"
+      );
+    }).observe(topbar, { box: "border-box" });
+  }
+
   // The section names ship hidden (page.html must not be restructured);
   // each one moves into the band it names.
   document
