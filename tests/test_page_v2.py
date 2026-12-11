@@ -1203,3 +1203,34 @@ def test_v2s_client_never_duplicates_the_servers_length_caps(v2_html):
     reason this is asked of the served document rather than of the script.
     """
     assert server_cap_literals(v2_html) == []
+
+
+# --- LLM-COP-50: the owner's contact-form switch ------------------------------
+
+
+def test_published_off_v2_card_keeps_its_call_and_email_actions(app):
+    """V2's contact card holds the form button IN the action column beside
+    the call button and the email row (v2-cp-section-contact), so the off
+    state must take the one and leave the other two. And both skins drop the
+    same two bindings (hero.contact_label, yhteydenotto.send_label), so the
+    V1/V2 binding fence above, pinned to seeded (on) data, holds in the off
+    state too. Planted defect this catches: one skin's card or hero opener
+    left unwrapped, which leaves a binding the other skin dropped."""
+    edit_published_payload(
+        app, "yhteydenotto", lambda p: p.update(form_off="off")
+    )
+    v1_html = render_public(app, V1_TEMPLATE)
+    v2_html = render_public(app, V2_TEMPLATE)
+
+    assert "v2-contact-primary" not in v2_html
+    assert "cta-contact" not in v2_html
+    assert "header-contact" not in v2_html
+    assert "v2-contact-phone" in v2_html
+    assert "v2-contact-email" in v2_html
+
+    v1, v2 = bindings(v1_html), bindings(v2_html)
+    assert v1 == v2, sorted(v1 ^ v2)
+    fields = {name for _, name in v1}
+    assert "contact_label" not in fields
+    assert "send_label" not in fields
+    assert {"phone", "email", "body", "caveat"} <= fields

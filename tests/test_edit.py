@@ -832,3 +832,33 @@ def test_the_colour_swatches_show_the_skin_s_own_colours_by_default(
     assert (
         ROLE_TOKENS["v1"]["default_main"] != ROLE_TOKENS["v2"]["default_main"]
     )
+
+
+# --- LLM-COP-50: the contact-form switch, saved as a draft -------------------
+
+
+def test_draft_off_changes_preview_not_public(logged_in_admin, app):
+    """The panel's switch saves form_off into the DRAFT through the same PUT
+    every field uses. Until Julkaise the public page keeps its form and the
+    preview shows the page without it; Julkaise carries the switch to the
+    public page like any other field. Planted defect this catches:
+    render_page reading the draft column for the switch."""
+    payload = copy.deepcopy(SEED_BY_KIND["yhteydenotto"])
+    payload["form_off"] = "off"
+    assert put_draft(logged_in_admin, app, "yhteydenotto", payload).status_code == 200
+
+    public = app.test_client().get("/").get_data(as_text=True)
+    assert "header-contact" in public
+    assert "cta-contact" in public
+    assert "contact-dialog" in public
+
+    preview = logged_in_admin.get("/muokkaa/esikatselu").get_data(as_text=True)
+    assert "preview.js" in preview  # the real preview, not an error page
+    for trace in ("header-contact", "cta-contact", "contact-dialog"):
+        assert trace not in preview, trace
+
+    response = logged_in_admin.post("/api/publish", headers=JSON_ACCEPT)
+    assert response.status_code == 200
+    published = app.test_client().get("/").get_data(as_text=True)
+    for trace in ("header-contact", "cta-contact", "contact-dialog"):
+        assert trace not in published, trace

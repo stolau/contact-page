@@ -950,3 +950,82 @@ def test_v1_still_draws_the_hero_portrait_after_the_bands_got_their_own(
     html = client.get("/").get_data(as_text=True)
     assert f'src="/kuvat/{digest}" alt="{alt}"' in html
     assert "has-image" in html
+
+
+# --- LLM-COP-50: the owner's contact-form switch ------------------------------
+
+# Values no seed or other test writes, so "still on the page" can only mean
+# the off state kept them.
+FORM_OFF_PHONE = "040 765 4321"
+FORM_OFF_EMAIL = "lomake.pois@example.fi"
+FORM_OFF_BODY = "Soita tai lähetä sähköpostia, vastaan pian."
+FORM_OFF_CAVEAT = "Älä lähetä terveystietoja sähköpostilla."
+
+# Every trace of the message form in a served document: the three openers,
+# the dialog, and the endpoint the dialog's script posts to.
+FORM_TRACES = ("header-contact", "cta-contact", "contact-dialog", "/api/messages")
+
+
+@pytest.mark.parametrize("style", ["v1", "v2"])
+def test_published_off_serves_no_opener_and_no_dialog(app, client, style):
+    """Published form_off "off", per skin: the header button, the hero CTA,
+    the card's button and the dialog are ABSENT from the served bytes, not
+    `hidden` in them, and the card keeps its phone, email, body and caveat.
+
+    Each skin's openers are written out separately in its own template, so
+    one skin can keep an opener the other dropped; that is why both run.
+    Planted defect this catches: page_v2.html's header opener left unwrapped.
+    """
+    edit_published_payload(app, "hero", lambda p: p.update(style=style))
+    edit_published_payload(
+        app,
+        "yhteydenotto",
+        lambda p: p.update(
+            phone=FORM_OFF_PHONE,
+            email=FORM_OFF_EMAIL,
+            body=FORM_OFF_BODY,
+            caveat=FORM_OFF_CAVEAT,
+        ),
+    )
+    # The on state first, so the absences below are the switch's doing.
+    before = client.get("/").get_data(as_text=True)
+    for trace in FORM_TRACES:
+        assert trace in before, (style, trace)
+
+    edit_published_payload(app, "yhteydenotto", lambda p: p.update(form_off="off"))
+
+    response = client.get("/")
+    assert response.status_code == 200
+    after = response.get_data(as_text=True)
+    for trace in FORM_TRACES:
+        assert trace not in after, (style, trace)
+    for kept in (FORM_OFF_PHONE, FORM_OFF_EMAIL, FORM_OFF_BODY, FORM_OFF_CAVEAT):
+        assert kept in after, (style, kept)
+    # The section itself stays: only the form goes.
+    assert 'data-kind="yhteydenotto"' in after
+    # The privacy statement is still reachable from the footer.
+    assert "gdpr-dialog" in after
+
+    # And back on: one flag write restores every opener.
+    edit_published_payload(app, "yhteydenotto", lambda p: p.update(form_off=""))
+    back = client.get("/").get_data(as_text=True)
+    for trace in FORM_TRACES:
+        assert trace in back, (style, trace)
+
+
+@pytest.mark.parametrize("value", [{}, "OFF", "off "])
+def test_unrecognised_form_off_renders_the_form(app, client, value):
+    """Only the exact stored "off" turns the form off (app/notice.py). An
+    object, another case or a stray space falls back to the form being on,
+    and never 500s: a corrupt value must not take the owner's contact channel
+    down. Written past validate_payload, which is the only way such a value
+    reaches the store. Planted defect this catches: the template testing the
+    raw value's truthiness instead of the resolved contact_form_off."""
+    edit_published_payload(app, "yhteydenotto", lambda p: p.update(form_off=value))
+
+    response = client.get("/")
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert "header-contact" in html
+    assert len(re.findall(r'class="[^"]*\bcta-contact\b[^"]*"', html)) == 2
+    assert "contact-dialog" in html

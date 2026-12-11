@@ -2279,3 +2279,23 @@ def test_post_while_published_off_is_404_and_stores_nothing(
     _set_contact_form_off(app, "published", "")
     assert post(client).status_code == 201
     assert len(stored(app)) == 2
+
+
+# --- LLM-COP-50: the switch reaches the served page ---------------------------
+
+
+def test_messages_off_twin(app, client):
+    """The off twin of test_the_endpoint_is_named_once_and_only_inside_the_
+    dialog_script: with the PUBLISHED form_off "off", the served page names
+    /api/messages nowhere, because the dialog and its script are not
+    included at all. A draft-only "off" leaves the public page as it is.
+    Planted defect this catches: the dialog include left unwrapped in
+    page.html, which keeps the endpoint in the page that the route now 404s.
+    """
+    _set_contact_form_off(app, "draft", "off")
+    assert client.get("/").get_data(as_text=True).count("/api/messages") == 1
+
+    _set_contact_form_off(app, "published", "off")
+    page = client.get("/").get_data(as_text=True)
+    assert page.count("/api/messages") == 0
+    assert "contact-dialog-script" not in page

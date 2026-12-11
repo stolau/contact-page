@@ -62,7 +62,7 @@
     {% for fact in p.facts %}{{ fact_card(fact) }}{% endfor %}
   </ul>
   <div class="cta-row">
-    <button type="button" class="button primary cta-contact" data-section="{{ sid }}" data-field="contact_label">{{ p.contact_label }}</button>
+    {% if not contact_form_off %}<button type="button" class="button primary cta-contact" data-section="{{ sid }}" data-field="contact_label">{{ p.contact_label }}</button>{% endif %}
     <a class="button secondary cta-services" href="#{{ anchors['palvelut'] }}" data-section="{{ sid }}" data-field="services_label">{{ p.services_label }}</a>
   </div>
   <p class="credentials" data-section="{{ sid }}" data-field="credentials">{{ p.credentials }}</p>
@@ -155,9 +155,16 @@
      has always had. type="button": there is no form left to submit, and an
      opener that could submit is the defect this replaces.
      data-section and data-field are ADJACENT AND IN THAT ORDER — the V1/V2
-     binding fence (tests/test_page_v2.py) reads them as one regex. #}
+     binding fence (tests/test_page_v2.py) reads them as one regex.
+     Absent, with the header button, the hero CTA and the dialog include,
+     while the owner's contact-form switch is off (LLM-COP-50). The test is
+     `not contact_form_off`, never an on-polarity name: _section_row.html
+     imports this file with the name unbound, and there the buttons must
+     render. #}
+  {% if not contact_form_off %}
   <button type="button" class="button primary cta-contact"
           data-section="{{ sid }}" data-field="send_label">{{ p.send_label }}</button>
+  {% endif %}
 </section>
 {%- endmacro %}
 
@@ -177,7 +184,7 @@
     <a href="#{{ anchors[section.kind] }}">{{ nav_labels[section.kind] }}</a>
     {% endif %}{% endfor %}
   </nav>
-  <button type="button" class="button primary header-contact desktop-only">Ota yhteyttä</button>
+  {% if not contact_form_off %}<button type="button" class="button primary header-contact desktop-only">Ota yhteyttä</button>{% endif %}
   <button type="button" class="menu-toggle phone-only" aria-label="Valikko">&#9776;</button>
 </header>
 
@@ -210,7 +217,7 @@
 </footer>
 
 {% if login_dialog %}{% include "login_dialog.html" %}{% endif %}
-{% include "contact_dialog.html" %}
+{% if not contact_form_off %}{% include "contact_dialog.html" %}{% endif %}
 {# After the contact dialog, never before: two backdrops with the same
    z-index paint in tree order, and this one has to land on top of it. #}
 {% include "gdpr_dialog.html" %}

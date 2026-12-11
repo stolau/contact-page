@@ -1262,3 +1262,77 @@ def test_the_section_picture_and_shape_rows_belong_to_the_kinds_that_declare_the
     page.screenshot(
         path=str(tmp_path / "cop28-paneeli-kuvan-muoto.png"), full_page=True
     )
+
+
+# --- LLM-COP-50: the contact-form switch, in a real browser -----------------
+
+
+def test_form_switch_writes_only_off_or_empty(page, expect, live_app):
+    """Näytä viestilomake, directly under Näytä ilmoitus: hidden outside the
+    Yhteydenottolomake section, visible in it, checked by default (the form
+    is on), and a click is the write. Unchecking stores draft form_off
+    "off", checking stores "" — the seed's value — and nothing else, because
+    app/notice.py turns the form off only for the exact "off". Publishing the
+    off state takes the openers off the public page.
+
+    Hidden with the hero open is asserted on an ATTACHED row, for the reason
+    the notice test gives: .viestilomake-row declares `display: flex`, which
+    beats the UA sheet's [hidden] rule unless its own companion is there.
+
+    Planted defect this catches: the toggle writing "on" for checked."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+
+    expect(page.locator(".section-name")).to_have_text("Aloitusosio")
+    expect(page.locator(".viestilomake-row")).to_have_count(1)
+    expect(page.locator(".viestilomake-row")).to_be_hidden()
+
+    page.locator(".muut-osiot-list li").filter(
+        has=page.locator(".muut-osiot-name", has_text="Yhteydenottolomake")
+    ).first.click()
+    expect(page.locator(".section-name")).to_have_text("Yhteydenottolomake")
+    expect(page.locator(".viestilomake-row")).to_be_visible()
+    expect(page.locator(".viestilomake-row")).to_have_text("Näytä viestilomake")
+    expect(page.locator(".viestilomake-toggle")).to_be_checked()
+    # Directly under the notice toggle, as the accepted design draws it.
+    assert page.evaluate(
+        "document.querySelector('.ilmoitus-row').nextElementSibling"
+        ".classList.contains('viestilomake-row')"
+    )
+    assert yhteydenotto_draft(live_app)["form_off"] == ""
+
+    with page.expect_response("**/api/sections/*/draft"):
+        page.click(".viestilomake-toggle")
+    expect(page.locator(".viestilomake-toggle")).not_to_be_checked()
+    assert yhteydenotto_draft(live_app)["form_off"] == "off"
+
+    with page.expect_response("**/api/publish"):
+        page.click(".julkaise-button")
+    public = page.context.new_page()
+    public.goto(f"{live_app.base_url}/")
+    expect(public.locator(".contact-phone")).to_have_count(1)
+    expect(public.locator(".header-contact")).to_have_count(0)
+    expect(public.locator(".cta-contact")).to_have_count(0)
+    expect(public.locator(".contact-dialog")).to_have_count(0)
+
+    # What the box shows is what is STORED: leaving and coming back keeps it
+    # unchecked.
+    page.locator(".muut-osiot-list li").first.click()
+    expect(page.locator(".viestilomake-row")).to_be_hidden()
+    page.locator(".muut-osiot-list li").filter(
+        has=page.locator(".muut-osiot-name", has_text="Yhteydenottolomake")
+    ).first.click()
+    expect(page.locator(".viestilomake-toggle")).not_to_be_checked()
+
+    # Back on writes "", never "on".
+    with page.expect_response("**/api/sections/*/draft"):
+        page.click(".viestilomake-toggle")
+    expect(page.locator(".viestilomake-toggle")).to_be_checked()
+    assert yhteydenotto_draft(live_app)["form_off"] == ""
+
+    with page.expect_response("**/api/publish"):
+        page.click(".julkaise-button")
+    public.reload()
+    expect(public.locator(".header-contact")).to_have_count(1)
+    expect(public.locator(".cta-contact")).to_have_count(2)
+    public.close()

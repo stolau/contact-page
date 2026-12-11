@@ -31,6 +31,8 @@
   var kuvaRows = document.querySelectorAll(".kuva-row");
   var ilmoitusRow = document.querySelector(".ilmoitus-row");
   var ilmoitusToggle = document.querySelector(".ilmoitus-toggle");
+  var viestilomakeRow = document.querySelector(".viestilomake-row");
+  var viestilomakeToggle = document.querySelector(".viestilomake-toggle");
   var muotoRow = document.querySelector(".muoto-row");
   var muotoOptions = document.querySelectorAll(".muoto-option");
   var muutOsiotList = document.querySelector(".muut-osiot-list");
@@ -260,6 +262,7 @@
     // no longer share one answer (LLM-COP-28).
     refreshImageRows(section.kind);
     refreshNoticeRow(section.kind !== "yhteydenotto");
+    refreshFormRow(section.kind !== "yhteydenotto");
     refreshShapeRow(section.kind);
     // The style mark's SOURCE changes with the open section — `draft` when
     // the hero is open, hero.payload otherwise — so switching sections owes
@@ -429,6 +432,34 @@
       draft.notice_on = ilmoitusToggle.checked ? "on" : "";
       // Saved at once rather than through the debounce: a click is a whole
       // decision, not a keystroke in the middle of one.
+      save();
+    });
+  }
+
+  /* ---- the contact-form switch (LLM-COP-50) ---- */
+
+  // yhteydenotto.form_off is the notice flag's twin with the polarity
+  // reversed: only the exact value "off" turns the visitor form off, and
+  // anything else leaves it on (app/notice.py), so a corrupt value never
+  // takes the owner's contact channel down. The box is "Näytä
+  // viestilomake", so CHECKED means on and is drawn from anything but "off".
+  // Same arrangement as the notice row above: hidden unless yhteydenotto is
+  // open, so `draft` is always this field's payload.
+
+  function refreshFormRow(hidden) {
+    if (!viestilomakeRow || !viestilomakeToggle) return;
+    if (hidden !== undefined) viestilomakeRow.hidden = hidden;
+    // What is STORED, never what was last clicked — the notice row's rule.
+    viestilomakeToggle.checked = !(draft && draft.form_off === "off");
+  }
+
+  if (viestilomakeToggle) {
+    viestilomakeToggle.addEventListener("change", function () {
+      // Only "off" or "" is ever written: "" is what the seed and migration
+      // 16 store, so a switched-back-on row is byte-identical to a
+      // never-touched one.
+      draft.form_off = viestilomakeToggle.checked ? "" : "off";
+      // Saved at once, as the notice toggle is: a click is a whole decision.
       save();
     });
   }
@@ -664,6 +695,9 @@
       // rest of the draft, or the panel claims a notice the store says is
       // off. Again no visibility argument, for the same reason.
       refreshNoticeRow();
+      // The contact-form switch is a writer of `draft` too, with the same
+      // optimistic tick and the same debt.
+      refreshFormRow();
       // And the same debt for the shape row, the fifth writer of `draft`:
       // setShape marks optimistically, so a mark left by a failed save has to
       // go back with the rest of the draft. Again no visibility argument, for
