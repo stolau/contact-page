@@ -27,6 +27,10 @@
       collects a message, so every contact action opens it. Since USR-COP-4
       renamed the card's default label those two read the SAME WORDS, so
       they are told apart by their bindings, never by their text.
+      All three openers and the dialog include are ABSENT from the document
+      while the owner's contact-form switch is off (LLM-COP-50,
+      contact_form_off); `{% if not ... %}` so that the section list's macro
+      import, where the name is unbound, still renders them.
   And id="{{ anchors[kind] }}" is what preview.js highlights and what the
   nav links point at.
 
@@ -143,7 +147,7 @@
       {% for fact in p.facts %}{{ fact_card(fact) }}{% endfor %}
     </ul>
     <div class="cta-row v2-cta-row">
-      <button type="button" class="button primary cta-contact" data-section="{{ sid }}" data-field="contact_label">{{ p.contact_label }}</button>
+      {% if not contact_form_off %}<button type="button" class="button primary cta-contact" data-section="{{ sid }}" data-field="contact_label">{{ p.contact_label }}</button>{% endif %}
       <a class="button secondary cta-services" href="#{{ anchors['palvelut'] }}" data-section="{{ sid }}" data-field="services_label">{{ p.services_label }}</a>
     </div>
     <p class="v2-hero-credentials" data-section="{{ sid }}" data-field="credentials">{{ p.credentials }}</p>
@@ -316,7 +320,7 @@
       <p class="v2-contact-caveat" data-section="{{ sid }}" data-field="caveat">{{ p.caveat }}</p>
     </div>
     <div class="v2-contact-actions">
-      <button type="button" class="button primary v2-contact-primary cta-contact" data-section="{{ sid }}" data-field="send_label">{{ p.send_label }}</button>
+      {% if not contact_form_off %}<button type="button" class="button primary v2-contact-primary cta-contact" data-section="{{ sid }}" data-field="send_label">{{ p.send_label }}</button>{% endif %}
       {% set phone_href = p.phone|tel_href %}
       <a class="button secondary v2-contact-call v2-contact-phone" {% if phone_href %}href="{{ phone_href }}" {% endif %}data-section="{{ sid }}" data-field="phone">{{ p.phone }}</a>
       <p class="v2-contact-action-row v2-contact-email" data-section="{{ sid }}" data-field="email">{{ p.email }}</p>
@@ -338,7 +342,7 @@
     <a href="#{{ anchors[section.kind] }}">{{ nav_labels[section.kind] }}</a>
     {% endif %}{% endfor %}
   </nav>
-  <button type="button" class="button primary header-contact desktop-only">Ota yhteyttä</button>
+  {% if not contact_form_off %}<button type="button" class="button primary header-contact desktop-only">Ota yhteyttä</button>{% endif %}
   <button type="button" class="menu-toggle phone-only" aria-label="Valikko">&#9776;</button>
 </header>
 
@@ -403,7 +407,7 @@
 </footer>
 
 {% if login_dialog %}{% include "login_dialog.html" %}{% endif %}
-{% include "contact_dialog.html" %}
+{% if not contact_form_off %}{% include "contact_dialog.html" %}{% endif %}
 {# After the contact dialog, never before: two backdrops with the same
    z-index paint in tree order, and this one has to land on top of it. #}
 {% include "gdpr_dialog.html" %}

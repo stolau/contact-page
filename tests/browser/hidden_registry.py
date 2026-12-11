@@ -137,6 +137,7 @@ SITES = (
     # --- app/static/edit.js ------------------------------------------------
     # edit.html is the only template that loads it (:230).
     Site("edit.js", "ilmoitusRow", ".ilmoitus-row", ("edit",)),
+    Site("edit.js", "viestilomakeRow", ".viestilomake-row", ("edit",)),
     Site("edit.js", "muotoRow", ".muoto-row", ("edit",)),
     Site("edit.js", "savedNote", ".draft-saved-note", ("edit",)),
     Site("edit.js", "peruutaNote", ".peruuta-note", ("edit",)),
