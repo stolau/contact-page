@@ -6,7 +6,8 @@
  * shared debounce (autosave.js) after the last change; Tallenna saves at
  * once; Peruuta restores the last-saved draft; Julkaise publishes every
  * dirty section. The preview iframe renders /muokkaa/esikatselu (the
- * real page from drafts) and reloads after each successful save.
+ * real page from drafts) and reloads after each successful save. A press
+ * in the admin strip (_admin_nav.html) waits for the pending save first.
  */
 (function () {
   "use strict";
@@ -691,6 +692,38 @@
       var pending = autosave.flush() || saveInFlight || Promise.resolve();
       pending.then(publishNow);
     });
+
+  /* ---- the admin strip (LLM-COP-55) ---- */
+
+  // A press in the strip — another screen or Kirjaudu ulos — would drop up
+  // to DELAY ms of typing, so it waits for the pending autosave the way
+  // Julkaise does, then leaves. A save that failed leaves draft and
+  // lastSaved apart, and then the owner stays, with showErrors' note.
+  function leaveAfterSave(leave) {
+    var pending = autosave.flush() || saveInFlight || Promise.resolve();
+    pending.then(function () {
+      if (JSON.stringify(draft) === JSON.stringify(lastSaved)) leave();
+    }, function () {});
+  }
+
+  var adminNav = document.querySelector(".admin-nav");
+  if (adminNav) {
+    adminNav.addEventListener("click", function (event) {
+      var link = event.target.closest("a[href]");
+      if (!link) return;
+      event.preventDefault();
+      leaveAfterSave(function () {
+        window.location = link.href;
+      });
+    });
+    adminNav.addEventListener("submit", function (event) {
+      var signOut = event.target;
+      event.preventDefault();
+      leaveAfterSave(function () {
+        signOut.submit();
+      });
+    });
+  }
 
   function publishNow() {
     fetch("/api/publish", {

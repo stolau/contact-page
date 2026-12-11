@@ -8,9 +8,12 @@ it is, because "all four go red on revert" would be false and a fence nobody
 trusts is worse than no fence:
 
 * R1 and R2 are REGRESSION fences. Neither declaration exists in the file
-  before this unit, so both fail on revert.
-* F1 and F2 are FORWARD fences. Both pass on the pre-change file. Their value
-  is entirely in the edit they stop next — F1 especially, see its docstring.
+  before this unit, so both fail on revert. R2 was rewritten by LLM-COP-55:
+  the header's offset now reads the top bar's measured height.
+* F1 and F2 are FORWARD fences. Their value is entirely in the edit they
+  stop next. F2 passes on the pre-change file; F1 was rewritten by
+  LLM-COP-55 to fence the measured top padding, which that unit introduced,
+  see its docstring.
 * F3 (LLM-COP-57) is a FORWARD fence too, and reads two more stylesheets:
   every custom property this file reads must be declared on both skins,
   style.css for V1 and style-v2.css for V2.
@@ -138,7 +141,7 @@ def test_the_phone_breakpoint_reserves_the_publish_bars_dirty_height():
 
 
 def test_the_sticky_public_header_is_pinned_below_the_fixed_top_bar():
-    """REGRESSION fence: fails on revert, the rule is absent today.
+    """REGRESSION fence: fails on revert, the rule is absent before LLM-COP-11.
 
     .site-header is `position: sticky; top: 0` (style.css:43-52) and
     `grep -n z-index app/static/style.css` returns nothing, so it loses
@@ -152,6 +155,15 @@ def test_the_sticky_public_header_is_pinned_below_the_fixed_top_bar():
     Only the header's own `top` can reach this. `top` is a viewport offset and
     body padding does not move a sticky one, which is the reason this fence
     and F1 are not the same fence wearing two hats.
+
+    LLM-COP-11 shipped `top: 65px`, the one-row bar's height at 1280. Since
+    LLM-COP-55 the bar wraps at every width and holds the admin strip, so at
+    768 and 390 it is taller than any one literal; direct-edit.js measures it
+    into --direct-topbar-h and the header reads that, with 65px as the
+    fallback before the script boots. The fallback keeps LLM-COP-57's F3
+    satisfied: a read with a fallback never fails silently. Whether the read
+    RESOLVES is a browser question:
+    tests/browser/test_browser_admin_nav.py::test_the_direct_edit_bar_covers_nothing.
     """
     declared = [
         value
@@ -160,35 +172,48 @@ def test_the_sticky_public_header_is_pinned_below_the_fixed_top_bar():
         for prop, value in _declarations(body)
         if prop == "top"
     ]
-    assert declared == ["65px"], declared
+    assert declared == ["var(--direct-topbar-h, 65px)"], declared
 
 
-# --- F1, F2: forward fences — these already pass on the pre-change file -----
+# --- F1, F2: forward fences — they fence the next edit -----------------------
 
 
-def test_direct_edit_mode_never_raises_the_bodys_top_padding():
-    """FORWARD fence: passes on the pre-change file. The most important test
-    in this file anyway, because it fences a measured regression that the
-    project's own brief instructs the next implementer to commit.
+def _first_value(value):
+    """The first space-separated component of a shorthand value, with a
+    `var(...)` kept whole: `var(--x, 3.4rem) 0 4.4rem` -> `var(--x, 3.4rem)`."""
+    depth = 0
+    for index, char in enumerate(value):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        elif char == " " and depth == 0:
+            return value[:index]
+    return value
 
-    LLM-COP-11 prescribes, in as many words, giving the editable canvas top
-    padding equal to the fixed bar's height. That is wrong twice over. It
-    cannot work in principle — .direct-publishbar is `fixed; bottom: 0`, and
-    top padding cannot move a viewport-fixed bottom bar, it only slides the
-    document underneath it. And it actively breaks working cases: raising
-    padding-top from 54.4 to 65 shifts .cta-contact's centre from 844 to 854,
-    which moves the occlusion band ONTO viewport heights 900 and 905 where the
-    hero CTA is clickable today. Measured, not reasoned.
 
-    So the two padding edges are not symmetric, and that asymmetry is the
-    whole lesson of this unit: R1 moves the BOTTOM edge, which extends where
-    the document ends without moving anything above it (.cta-contact's
-    document offset is 877 before and 877 after), while the TOP edge moves
-    every element on the page down and into the bar.
+def test_the_bodys_top_padding_is_the_top_bars_measured_height():
+    """FORWARD fence, rewritten by LLM-COP-55. Every top padding
+    body.direct-edit is given reads the bar's measured height, and none is a
+    literal.
 
-    A future implementer reading the artifact will be told to make exactly
-    this mistake. This is the cheapest thing that stops them, and the failure
-    message should send them here rather than to the artifact.
+    It used to fence the opposite. LLM-COP-11 kept the top padding at 3.4rem
+    on a measurement at 1280: raising it from 54.4 to 65 moves .cta-contact's
+    centre from 844 to 854, onto viewport heights 900 and 905 where the fixed
+    publish bar then covers the hero CTA. The two padding edges were not
+    symmetric, and R1 moves only the bottom one.
+
+    The author ruled the other way on 2026-12-11 (LLM-COP-55's record). The
+    top bar now wraps at every width and carries the admin strip, so it is
+    two lines tall at 768 and four at 390, and a 3.4rem padding leaves the
+    top of the page under it at scroll 0 — content no scroll can free. The CTA
+    band at 1280 is freed by scrolling a few pixels. So the asymmetry no
+    longer holds for the top edge: it follows the bar, measured by
+    direct-edit.js into --direct-topbar-h, at every width, 1440 included.
+
+    What this stops next is a per-breakpoint literal (`padding-top: 94px` in
+    the 720 block, say). The bar renders `{{ owner_name }}`, so any literal
+    is wrong for some owner, and it would quietly shadow the measurement.
 
     Scoped to rules whose selector is `body.direct-edit` itself: a descendant
     rule like `body.direct-edit .site-header` styles the header, not the body.
@@ -202,11 +227,11 @@ def test_direct_edit_mode_never_raises_the_bodys_top_padding():
             continue
         for prop, value in _declarations(body):
             if prop == "padding":
-                tops.append(value.split()[0])
+                tops.append(_first_value(value))
             elif prop == "padding-top":
                 tops.append(value)
     assert tops, "no rule sets body.direct-edit's top padding at all"
-    assert set(tops) == {"3.4rem"}, tops
+    assert set(tops) == {"var(--direct-topbar-h, 3.4rem)"}, tops
 
 
 def test_every_selector_stays_inside_direct_edit_mode():

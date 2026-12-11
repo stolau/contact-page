@@ -1,0 +1,93 @@
+/* The admin strip (LLM-COP-55) — linked from app/templates/_admin_nav.html,
+   so it loads on the four admin screens and nowhere else.
+
+   Every rule here is under .admin-nav and none reads a custom property: the
+   strip sits under edit.css, style.css and direct-edit.css (both skins),
+   whose tokens differ, so it takes its ink from the bar it is in and derives
+   every fill from currentColor. Kirjaudu ulos is a plain .button.secondary,
+   drawn by whichever of those sheets the screen already has.
+
+   It never overflows and never scrolls sideways: in every bar the items
+   and the sign-out form wrap to further lines at narrow widths. In the
+   fixed direct-edit bar that makes the bar taller, and direct-edit.css
+   moves the page down by the bar's measured height. Nothing is pinned. */
+
+.admin-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
+  min-width: 0;
+}
+
+/* On /muokkaa and /muokkaa/osiot the strip is its own row above the bar, as
+   drawn: the bar there does not wrap, and at 390 it is already wider than
+   the screen, so a strip inside it would be pushed out of view. */
+body > .admin-nav {
+  padding: 0.35rem 1.5rem;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.admin-nav-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.admin-nav-item {
+  display: inline-block;
+  padding: 0.25rem 0.7rem;
+  border-radius: 0.4rem;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.admin-nav-item[href]:hover { text-decoration: underline; }
+
+/* The current screen: a filled pill with an underline, as the boards draw
+   it. Not a link — the template renders it without an href. */
+.admin-nav-item[aria-current="page"] {
+  font-weight: bold;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  box-shadow: inset 0 -2px 0 currentColor;
+}
+
+.admin-nav-signout {
+  margin: 0 0 0 auto;
+}
+
+/* In the inbox header and the direct-edit bar the strip is drawn split: the
+   items beside the title, Kirjaudu ulos last, after the bar's own buttons
+   (Etusivulle; Esikatsele and Poistu). The <nav> gives up its box so its
+   list and its form become items of that bar, and the form is ordered last. */
+
+/* Inbox. The title carries `margin-right: auto` (style.css); the growing
+   list takes that space instead, so the items sit beside the title. Below
+   721 the header does not wrap and cannot hold four pieces side by side, so
+   the strip keeps its own box there: the items wrap inside it, with
+   Kirjaudu ulos under them, before Etusivulle. */
+@media (min-width: 721px) {
+  .site-header > .admin-nav { display: contents; }
+  .site-header > .admin-nav > .admin-nav-items { flex-grow: 1; }
+  .site-header > .admin-nav > .admin-nav-signout { order: 1; margin: 0; }
+}
+@media (max-width: 720px) {
+  .site-header > .admin-nav { flex-grow: 1; }
+}
+
+/* Direct edit. The bar wraps at every width (direct-edit.css), and the
+   list wraps inside it like everywhere else, so at 768 and 390 the bar
+   grows (two lines at 768, four at 390) rather than pushing an item out of
+   view; direct-edit.js measures the bar and the page starts below it. */
+.direct-topbar > .admin-nav { display: contents; }
+.direct-topbar > .admin-nav > .admin-nav-signout { order: 2; margin: 0; }
+
+/* At 720 and below the list and Kirjaudu ulos are ordered after Poistu,
+   Kirjaudu ulos last: from about 600 to 720 they share the bar's second
+   line; at 390 Poistu, the list and Kirjaudu ulos take a line each. */
+@media (max-width: 720px) {
+  .direct-topbar > .admin-nav > .admin-nav-items { order: 1; }
+}

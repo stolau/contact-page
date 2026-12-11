@@ -19,6 +19,7 @@
 {% set present = rows|map(attribute='kind')|list %}
 {% set offerable = section_names|reject('in', present)|list %}
 
+{% include "_admin_nav.html" %}
 <header class="edit-topbar">
   <span class="topbar-mode">Muokkaustila · osiot</span>
   {# The count and its plural come from app.sectionlist.page_label: adding a

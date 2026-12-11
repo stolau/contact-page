@@ -64,6 +64,9 @@ in — lands on `/muokkaa`. You can edit from any of three modes:
 | `/muokkaa/osiot` | Section list: reorder, publish state, add and remove sections. |
 | `/yllapito/viestit` | The contact inbox, newest first. |
 
+Every one of these four screens carries the same strip at the top: it links
+the other three and has *Kirjaudu ulos*, which signs you out.
+
 Changes are saved as a **draft** and go public only when you press *Julkaise*.
 *Palauta edellinen versio* steps back exactly one publish.
 
