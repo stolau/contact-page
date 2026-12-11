@@ -2153,6 +2153,14 @@ def test_post_while_published_off_is_404_and_stores_nothing(
     assert response.get_json() == {"error": "not found"}
     assert len(stored(app)) == 1
     assert len(notified) == 1
+    # The switch comes before the JSON shape and the fields: a body that is
+    # not JSON, and a JSON body whose fields are invalid, are 404 too, never
+    # 400. Planted defect this catches: the check moved below _validate.
+    not_json = client.post(
+        "/api/messages", data=b"not json", content_type="application/json"
+    )
+    assert not_json.status_code == 404
+    assert post(client, payload(consent=False)).status_code == 404
 
     # An oversize body is still refused 413, before the switch is read.
     oversize = client.post(
@@ -2162,9 +2170,9 @@ def test_post_while_published_off_is_404_and_stores_nothing(
     )
     assert oversize.status_code == 413
 
-    # The rate limit still comes first: two posts above took two slots, the
-    # remaining ones are refused 404, and the next arrival 429s.
-    for i in range(messages.RATE_LIMIT - 2):
+    # The rate limit still comes first: four posts above took four slots,
+    # the remaining ones are refused 404, and the next arrival 429s.
+    for i in range(messages.RATE_LIMIT - 4):
         assert post(client).status_code == 404, i
     assert post(client).status_code == 429
     assert len(stored(app)) == 1

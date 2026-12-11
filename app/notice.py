@@ -1,4 +1,5 @@
-"""The contact band's availability notice: is it shown, and what does it say?
+"""The contact band's owner switches: is the availability notice shown and
+what does it say, and is the visitor message form off?
 
 USR-COP-4. Two plain fields carry it. yhteydenotto.notice_text is the
 owner's own sentence — "Valitettavasti tällä hetkellä ei ole aikoja",
