@@ -1609,6 +1609,9 @@ def test_phone_switch_markup(app, kind):
     lists = [(t, a) for t, a, _up in tags if a.get("role") == "tablist"]
     assert len(lists) == 1, lists
     assert "hidden" in lists[0][1]
+    # Named by the band's label (the other two cases are the next test's).
+    assert lists[0][1].get("aria-labelledby") == f"{anchor}-label"
+    assert f'id="{anchor}-label"' in band
 
     tabs = [a for _t, a, _up in tags if a.get("role") == "tab"]
     assert [a["id"] for a in tabs] == [f"{anchor}-teksti-tab", f"{anchor}-kuva-tab"]
@@ -1635,6 +1638,58 @@ def test_phone_switch_markup(app, kind):
         assert f'data-field="{off}"' not in band
 
     assert "/static/halves.js" in html
+
+
+@pytest.mark.parametrize("case", ["label-on", "label-off", "label-empty"])
+@pytest.mark.parametrize("kind", SPLIT_KINDS)
+def test_phone_switch_is_named_by_the_band(app, kind, case):
+    """The tab list carries the band's name, or a screen reader hears
+    "Teksti, tab, 1 of 2" on every band alike. With the label drawn the
+    list is aria-labelledby the label, which gets its id only on a switched
+    band; with the label switched off (LLM-COP-80) the stored label text is
+    the list's aria-label; with that text empty there is no name to give
+    and neither attribute is written.
+
+    Planted defects this catches: aria-labelledby dropped from the list;
+    aria-label dropped for a switched-off label."""
+    give_pictures(app, kind)
+    set_layout(app, kind, phone="tabs")
+    if case == "label-off":
+        hide(app, kind, "section_label")
+    if case == "label-empty":
+        edit_published_payload(app, kind, lambda p: p.update(section_label=""))
+        hide(app, kind, "section_label")
+    stored = json.loads(
+        next(
+            row for row in _rows(app) if row["kind"] == kind
+        )["published"]
+    )["section_label"]
+    tags = parse(band_markup(render_public(app, V2_TEMPLATE), kind))
+    anchor = ANCHORS[kind]
+    tablist = next(a for _t, a, _up in tags if a.get("role") == "tablist")
+    labels = [a for _t, a, _up in tags if a.get("data-field") == "section_label"]
+
+    if case == "label-on":
+        assert labels and labels[0].get("id") == f"{anchor}-label"
+        assert tablist.get("aria-labelledby") == f"{anchor}-label"
+        assert "aria-label" not in tablist
+    elif case == "label-off":
+        assert labels == []
+        assert stored
+        assert tablist.get("aria-label") == stored
+        assert "aria-labelledby" not in tablist
+    else:
+        assert labels == []
+        assert "aria-label" not in tablist
+        assert "aria-labelledby" not in tablist
+
+
+def _rows(app):
+    conn = database.connect(app.config["DATABASE"])
+    try:
+        return conn.execute("SELECT kind, published FROM sections").fetchall()
+    finally:
+        conn.close()
 
 
 def test_layout_keys_not_on_hero_or_contact(app):

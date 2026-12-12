@@ -180,7 +180,11 @@
    (answer 4). The list is served `hidden` and only app/static/halves.js
    reveals it, under the phone width: without the script, or on PC, both
    halves are drawn and no tab is. Ids are the band's anchor plus a suffix;
-   there is one band per kind. The three definitions trim the whitespace
+   there is one band per kind. The list is named by the band's label —
+   aria-labelledby while the label is drawn (it gets its id only on such a
+   band), the stored label text as aria-label while the owner's switch has
+   it off, and no name when that text is empty — so a screen reader hears
+   which band's Teksti it is on. The three definitions trim the whitespace
    around them, so a page that uses none of them gains no byte. -#}
 {% macro band_layout(side) -%}
 {{ 'v2-band-wide' if side == 'full' else 'v2-band-media-' ~ side }}
@@ -188,8 +192,8 @@
 
 {% macro panel_attrs(kind, half) %} id="{{ anchors[kind] }}-{{ half }}" role="tabpanel" aria-labelledby="{{ anchors[kind] }}-{{ half }}-tab"{% endmacro -%}
 
-{% macro band_tabs(kind) -%}
-<div class="v2-band-tabs" role="tablist" hidden>
+{% macro band_tabs(kind, show_label, label) -%}
+<div class="v2-band-tabs" role="tablist"{% if show_label %} aria-labelledby="{{ anchors[kind] }}-label"{% elif label %} aria-label="{{ label }}"{% endif %} hidden>
   <button type="button" class="v2-band-tab" role="tab" id="{{ anchors[kind] }}-teksti-tab" aria-controls="{{ anchors[kind] }}-teksti" aria-selected="true">Teksti</button>
   <button type="button" class="v2-band-tab" role="tab" id="{{ anchors[kind] }}-kuva-tab" aria-controls="{{ anchors[kind] }}-kuva" aria-selected="false" tabindex="-1">Kuva</button>
 </div>
@@ -227,7 +231,7 @@
 {% set tabs = (p|shown('nostolause') or p|shown('leipäteksti') or p|shown('facts')) and (p.layout_phone|layout_phone) == 'tabs' %}{% if tabs and ns %}{% set ns.tabs = true %}{% endif -%}
 <section id="{{ anchors['tietoa'] }}" class="v2-band {{ band_layout(side) }}" data-section="{{ sid }}" data-kind="tietoa">
   <div class="v2-band-media"{% if tabs %}{{ panel_attrs('tietoa', 'kuva') }}{% endif %}>{{ portrait_slot(p.image|image_url, p.image_alt, p.image_shape) }}</div>
-  {% if p|shown('section_label') %}<p class="section-kicker v2-section-label about-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}{% if tabs %}{{ band_tabs('tietoa') }}{% endif %}
+  {% if p|shown('section_label') %}<p class="section-kicker v2-section-label about-kicker"{% if tabs %} id="{{ anchors['tietoa'] }}-label"{% endif %} data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}{% if tabs %}{{ band_tabs('tietoa', p|shown('section_label'), p.section_label) }}{% endif %}
   {% if p|shown('nostolause') or p|shown('leipäteksti') or p|shown('facts') %}
   <div class="v2-band-copy"{% if tabs %}{{ panel_attrs('tietoa', 'teksti') }}{% endif %}>
     {% if p|shown('nostolause') %}<h2 class="v2-band-heading" data-section="{{ sid }}" data-field="nostolause">{{ p.nostolause }}</h2>{% endif %}
@@ -275,7 +279,7 @@
 {% set tabs = media_src and show_copy and phone == 'tabs' %}{% if tabs and ns %}{% set ns.tabs = true %}{% endif -%}
 <section id="{{ anchors[kind] }}" class="v2-band {% if media_src %}{{ band_layout(side) }}{% else %}v2-band-prose{% endif %}" data-section="{{ sid }}" data-kind="{{ kind }}">
   {% if media_src %}<div class="v2-band-media"{% if tabs %}{{ panel_attrs(kind, 'kuva') }}{% endif %}>{{ portrait_slot(media_src, media_alt, shape) }}</div>{% endif %}
-  {% if show_label %}<p class="section-kicker v2-section-label" data-section="{{ sid }}" data-field="section_label">{{ label }}</p>{% endif %}{% if tabs %}{{ band_tabs(kind) }}{% endif %}
+  {% if show_label %}<p class="section-kicker v2-section-label"{% if tabs %} id="{{ anchors[kind] }}-label"{% endif %} data-section="{{ sid }}" data-field="section_label">{{ label }}</p>{% endif %}{% if tabs %}{{ band_tabs(kind, show_label, label) }}{% endif %}
   {% if show_copy %}<div class="v2-band-copy"{% if tabs %}{{ panel_attrs(kind, 'teksti') }}{% endif %}>{{ caller() }}</div>{% endif %}
 </section>
 {%- endmacro %}
