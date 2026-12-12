@@ -481,10 +481,9 @@ def test_panel_receives_layout_choices(logged_in_admin, app):
         ("layout_phone", LAYOUT_PHONE_CHOICES),
     ):
         row = re.search(
-            r'<div class="asettelu-row" data-field="%s" hidden>(.*?)</div>'
-            % field,
+            rf'<div class="asettelu-row" data-field="{field}" hidden>(.*?)</div>',
             page,
-            re.S,
+            re.DOTALL,
         )
         assert row, field
         buttons = re.findall(

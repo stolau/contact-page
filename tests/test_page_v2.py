@@ -1444,7 +1444,7 @@ class _Tree(html_parser.HTMLParser):
     open around it, so an assertion can ask which panel, if any, a bound
     element sits in. Void elements are never pushed."""
 
-    VOID = {"img", "br", "hr", "input", "meta", "link", "source", "wbr"}
+    VOID = frozenset({"img", "br", "hr", "input", "meta", "link", "source", "wbr"})
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
