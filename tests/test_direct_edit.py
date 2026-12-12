@@ -1164,3 +1164,54 @@ def test_draft_off_changes_direct_edit_not_public(direct_admin, app, style):
     assert cta_contact_count(public) == 2
     assert "header-contact" in public
     assert "contact-dialog" in public
+
+
+# --- LLM-COP-80: a switched-off element in direct edit -----------------------
+
+
+@pytest.mark.parametrize("style", ["v1", "v2"])
+def test_direct_edit_hidden_absent_and_kept(direct_admin, app, style):
+    """LLM-COP-80 acceptance 7 (integration), both skins: a draft that
+    switches the title off shows /muokkaa/sivu without the title's binding —
+    absent, as visitors will see it (the owner's answer 1); the side panel is
+    its editor. Every other bound element stays. And a save of another field
+    made the way direct-edit.js makes one — the whole payload it was handed,
+    one field changed — keeps the `hidden` list and the title's text.
+
+    The JS half of that save (direct-edit.js deep-copying the bootstrapped
+    payload) is read off the served bootstrap: the payload it starts from
+    carries `hidden`."""
+    hero = copy.deepcopy(SEED_BY_KIND["hero"])
+    hero["style"] = style
+    row_id = stored_row(app, "hero")["id"]
+    before = direct_admin.get(DIRECT_URL).get_data(as_text=True)
+
+    hero["hidden"] = ["title"]
+    response = direct_admin.put(
+        f"/api/sections/{row_id}/draft", json=hero, headers=JSON_ACCEPT
+    )
+    assert response.status_code == 200
+
+    direct = direct_admin.get(DIRECT_URL).get_data(as_text=True)
+    assert ("v2-header" in direct) == (style == "v2")
+    title = f'data-section="{row_id}" data-field="title"'
+    assert title not in direct
+    bound = set(re.findall(r'data-section="\d+" data-field="[^"]+"', direct))
+    was = set(re.findall(r'data-section="\d+" data-field="[^"]+"', before))
+    assert bound == was - {title}
+
+    handed = next(
+        section["payload"]
+        for section in bootstrap_json(direct, "direct-bootstrap")["sections"]
+        if section["id"] == row_id
+    )
+    assert handed["hidden"] == ["title"]
+    handed["kicker"] = "Muokattu yläotsikko"
+    response = direct_admin.put(
+        f"/api/sections/{row_id}/draft", json=handed, headers=JSON_ACCEPT
+    )
+    assert response.status_code == 200
+    stored = json.loads(stored_row(app, "hero")["draft"])
+    assert stored["hidden"] == ["title"]
+    assert stored["title"] == SEED_BY_KIND["hero"]["title"]
+    assert stored["kicker"] == "Muokattu yläotsikko"

@@ -32,7 +32,7 @@ import pytest
 from flask import render_template
 
 from app import db as database
-from app.fields import ANCHORS, FIELDS, NAV_LABELS
+from app.fields import ANCHORS, FIELDS, HIDEABLE, NAV_LABELS
 from app.sections import contact_dialog_copy, site_chrome, visible_sections
 from tests.conftest import (
     PERSONA_PATTERN,
@@ -1234,3 +1234,163 @@ def test_published_off_v2_card_keeps_its_call_and_email_actions(app):
     assert "contact_label" not in fields
     assert "send_label" not in fields
     assert {"phone", "email", "body", "caveat"} <= fields
+
+
+# --- LLM-COP-80: a show/hide switch for each element --------------------------
+#
+# Integration tests: the real store, the real filters and both public
+# templates, rendered with render_page's own context. The helpers below are
+# imported by tests/test_page.py, which asks the same questions of V1.
+
+# Where a HIDEABLE name is a list, the element carries no data-field (lists
+# are never bound in place), so its absence is read off the class each skin
+# draws one item with. A name not here is a bound element and is read off its
+# binding.
+# The header button's own class attribute: the bare word "header-contact"
+# also sits in contact_dialog.html's opener query, which stays while the form
+# is on.
+HEADER_BUTTON = 'class="button primary header-contact'
+
+LIST_MARKERS = {
+    V1_TEMPLATE: {
+        ("hero", "facts"): 'class="fact-card"',
+        ("tietoa", "facts"): 'class="about-facts"',
+        ("palvelut", "services"): 'class="service-card"',
+        ("vastaanottoajat", "days"): 'class="hours-row"',
+        ("hero", "header_contact"): HEADER_BUTTON,
+    },
+    V2_TEMPLATE: {
+        ("hero", "facts"): 'class="fact-card"',
+        ("tietoa", "facts"): 'class="v2-fact-line"',
+        ("palvelut", "services"): 'class="v2-service-item"',
+        ("vastaanottoajat", "days"): 'class="v2-hours-line"',
+        ("hero", "header_contact"): HEADER_BUTTON,
+    },
+}
+
+HIDEABLE_CASES = [(kind, name) for kind, names in HIDEABLE.items() for name in names]
+
+
+def section_id(html, kind):
+    """The rendered id of the one section of KIND."""
+    match = re.search(r'data-section="(\d+)" data-kind="' + kind + '"', html)
+    assert match, kind
+    return match.group(1)
+
+
+def hide(app, kind, *names):
+    """Switch NAMES off in KIND's published (and draft) payload."""
+    edit_published_payload(app, kind, lambda p: p.update(hidden=list(names)))
+
+
+def assert_hidden_element_absent_rest_stays(app, template, kind, name):
+    """Hide one element; it is gone and every other binding is still there.
+
+    The marker is checked present BEFORE the hide, so a marker that never
+    matched cannot pass as absent."""
+    before = render_public(app, template)
+    sid = section_id(before, kind)
+    marker = LIST_MARKERS[template].get((kind, name))
+    if marker is None:
+        marker = f'data-section="{sid}" data-field="{name}"'
+    assert marker in before, (template, kind, name)
+
+    hide(app, kind, name)
+    after = render_public(app, template)
+
+    assert marker not in after, (template, kind, name)
+    gone = {(sid, name)} if (sid, name) in bindings(before) else set()
+    assert bindings(after) == bindings(before) - gone, sorted(
+        bindings(before) ^ bindings(after)
+    )
+
+
+@pytest.mark.parametrize("kind, name", HIDEABLE_CASES)
+def test_hidden_element_absent_rest_stays(app, kind, name):
+    """LLM-COP-80 acceptance 1, V2: every (kind, name) in HIDEABLE, switched
+    off on its own, leaves the published page without that element and with
+    every other bound element. Planted defects this catches: page_v2.html's
+    hero kicker unwrapped; the contact card's phone unwrapped."""
+    assert_hidden_element_absent_rest_stays(app, V2_TEMPLATE, kind, name)
+
+
+def assert_no_empty_wrapper(app, template):
+    """Every element of a wrapper switched off leaves no wrapper behind."""
+    hide(app, "hero", "contact_label", "services_label")
+    hide(app, "tietoa", "nostolause", "leipäteksti", "facts")
+    hide(app, "yhteydenotto", "section_label", "body", "phone", "email",
+         "caveat", "send_label")
+    html = render_public(app, template)
+    assert "cta-row" not in html
+    assert "cta-services" not in html
+    if template == V1_TEMPLATE:
+        assert "about-columns" not in html
+        assert 'class="contact-copy"' not in html
+    else:
+        tietoa = band_markup(html, "tietoa")
+        assert "v2-band-copy" not in tietoa
+        assert "v2-contact-copy" not in html
+        assert "v2-contact-actions" not in html
+    # Each band itself stays, with its anchor: hiding a section is Piilota.
+    for kind in ("hero", "tietoa", "yhteydenotto"):
+        assert f'id="{ANCHORS[kind]}"' in html, kind
+
+
+def test_no_empty_wrapper(app):
+    """LLM-COP-80 acceptance 3, V2: the hero's button row, the portrait
+    band's copy column and the contact card's two columns are not drawn when
+    everything in them is switched off. Planted defect this catches: the
+    .v2-contact-copy wrapper left unconditional."""
+    assert_no_empty_wrapper(app, V2_TEMPLATE)
+
+
+def test_a_prose_band_with_all_copy_off_draws_no_copy_column(app):
+    """V2's prose bands carry their copy in .v2-band-copy through a caller;
+    with services and the link both off, palvelut keeps its label and draws
+    no empty column."""
+    hide(app, "palvelut", "services", "more_label")
+    band = band_markup(render_public(app, V2_TEMPLATE), "palvelut")
+    assert "v2-band-copy" not in band
+    assert 'data-field="section_label"' in band
+
+
+HEADER_MATRIX = [
+    ("", False, True),
+    ("", True, False),
+    ("off", False, False),
+    ("off", True, False),
+]
+
+
+def assert_header_matrix(app, template, form_off, header_hidden, drawn):
+    edit_published_payload(
+        app, "yhteydenotto", lambda p: p.update(form_off=form_off)
+    )
+    if header_hidden:
+        hide(app, "hero", "header_contact")
+    html = render_public(app, template)
+    assert (HEADER_BUTTON in html) == drawn
+
+
+def assert_hero_button_alone(app, template):
+    """The hero's own contact button off leaves the header button and the
+    dialog: the switches are per element, the form switch is the one that
+    takes every opener."""
+    hide(app, "hero", "contact_label")
+    html = render_public(app, template)
+    assert 'data-field="contact_label"' not in html
+    assert HEADER_BUTTON in html
+    assert "contact-dialog" in html
+    assert 'data-field="send_label"' in html
+
+
+@pytest.mark.parametrize("form_off, header_hidden, drawn", HEADER_MATRIX)
+def test_header_button_switch_and_form_off(app, form_off, header_hidden, drawn):
+    """LLM-COP-80 acceptance 4, V2: the header button is drawn only while the
+    form is on AND its own switch is on. Planted defect this catches: the
+    header condition reading only the new flag."""
+    assert_header_matrix(app, V2_TEMPLATE, form_off, header_hidden, drawn)
+
+
+def test_hero_contact_hidden_alone_keeps_header_and_dialog(app):
+    assert_hero_button_alone(app, V2_TEMPLATE)
