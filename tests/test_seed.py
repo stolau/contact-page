@@ -159,7 +159,7 @@ def test_hero_carries_the_site_wide_keys_last(conn):
         "SELECT published FROM sections WHERE kind = 'hero'"
     ).fetchone()
     payload = json.loads(published)
-    assert list(payload)[-9:] == [
+    assert list(payload)[-10:] == [
         "brand",
         "page_title",
         "footer",
@@ -169,6 +169,8 @@ def test_hero_carries_the_site_wide_keys_last(conn):
         "background_alt",
         "color_main",
         "color_accent",
+        # LLM-COP-83's switched-off elements, appended last on every kind.
+        "hidden",
     ]
     assert all(payload[key].strip() for key in ("brand", "page_title", "footer"))
     # style is the one site-wide key seeded EMPTY: "" means "no style
@@ -261,10 +263,11 @@ def test_every_editorial_band_seeds_its_picture_empty(conn):
         # DECLARATION and this one pins what was actually written to the
         # store: a seed that carried them in another order would rewrite the
         # row and flip the badge on the owner's first save.
-        assert list(json.loads(published))[-3:] == [
+        assert list(json.loads(published))[-4:] == [
             "image",
             "image_alt",
             "image_shape",
+            "hidden",
         ], kind
 
 
@@ -302,8 +305,24 @@ def test_the_seed_leaves_the_contact_form_on(conn):
     for column, text in (("published", published), ("draft", draft)):
         payload = json.loads(text)
         assert payload["form_off"] == "", column
-        assert list(payload)[-3:] == [
+        assert list(payload)[-4:] == [
             "notice_text",
             "notice_on",
             "form_off",
+            "hidden",
         ], column
+
+
+def test_the_seed_switches_no_element_off(conn):
+    """LLM-COP-83: every kind is seeded with `hidden` [] as its last key, in
+    both columns, so a fresh site draws every element it drew before the
+    switch existed. Planted defect this catches: a seed that names an
+    element, which takes it off a fresh page."""
+    seed_if_empty(conn)
+    rows = conn.execute("SELECT kind, published, draft FROM sections").fetchall()
+    assert len(rows) == 6
+    for kind, published, draft in rows:
+        for column, text in (("published", published), ("draft", draft)):
+            payload = json.loads(text)
+            assert payload["hidden"] == [], (kind, column)
+            assert list(payload)[-1] == "hidden", (kind, column)

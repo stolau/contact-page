@@ -334,12 +334,23 @@ MIGRATED_12_YHTEYDENOTTO_WITH_AN_OWNERS_LABEL = (
 )
 
 
+def before_17(kind):
+    """The keys a kind holds before LLM-COP-83's migration 17: the declared
+    schema minus `hidden`, which that migration appends to every kind. The
+    trim is asserted, not assumed, the idiom every trimmed tail here uses,
+    so a schema that moved `hidden` off the end fails instead of agreeing."""
+    declared = list(FIELDS[kind])
+    assert declared[-1] == "hidden", kind
+    return declared[:-1]
+
+
 def twelve_era_yhteydenotto_keys():
     """The yhteydenotto keys migration 12 leaves: the declared schema minus
-    the one key a later migration appends after it (migration 16's form_off,
-    LLM-COP-69). The trailing key is asserted, not assumed, so a schema that
-    grows elsewhere fails here instead of agreeing with any tail at all."""
-    declared = list(FIELDS["yhteydenotto"])
+    the keys later migrations append after it (migration 16's form_off,
+    LLM-COP-69, then migration 17's hidden, LLM-COP-83). The trailing key is
+    asserted, not assumed, so a schema that grows elsewhere fails here
+    instead of agreeing with any tail at all."""
+    declared = before_17("yhteydenotto")
     assert declared[-1] == "form_off"
     return declared[:-1]
 
@@ -351,6 +362,17 @@ def twelve_era_yhteydenotto_keys():
 # every backfill here the default is "", so this pins the serialiser and the
 # key order; the value is pinned in tests/test_db.py.
 MIGRATED_16_YHTEYDENOTTO = MIGRATED_12_YHTEYDENOTTO[:-1] + ', "form_off": ""}'
+
+
+# --- LLM-COP-83's migration 17: the switched-off elements list --------------
+#
+# `hidden` [] appended before the closing brace of every payload of every
+# kind, with json.dumps' own separator. The last splice of each chain is what
+# a full migrate() now leaves: the hero's after migration 11's, the contact
+# band's after migration 16's.
+MIGRATION_17_SUFFIX = ', "hidden": []}'
+MIGRATED_17_HERO_DRAFT = MIGRATED_11_HERO_DRAFT[:-1] + MIGRATION_17_SUFFIX
+MIGRATED_17_YHTEYDENOTTO = MIGRATED_16_YHTEYDENOTTO[:-1] + MIGRATION_17_SUFFIX
 
 
 # --- LLM-COP-28's migration 14: every editorial band gets its own picture ---
@@ -693,7 +715,7 @@ def test_the_frozen_v6_install_upgrades_with_every_badge_unchanged(tmp_path):
     database.migrate(conn)
 
     (version,) = conn.execute("PRAGMA user_version").fetchone()
-    assert version == len(database.MIGRATIONS) == 16
+    assert version == len(database.MIGRATIONS) == 17
     stored = rows_by_kind(conn)
     for kind, row in stored.items():
         assert badge(row["state"], row["draft"], row["published"]) == (
@@ -744,6 +766,10 @@ def test_the_frozen_v6_install_upgrades_with_every_badge_unchanged(tmp_path):
     # test_migration_14_copies_the_heros_portrait_into_tietoa exists for.
     assert json.loads(stored["sijainti"]["draft"])["image_shape"] == ""
     assert json.loads(stored["sijainti"]["draft"])["image"] == ""
+    # And once more for LLM-COP-83's migration 17, the newest link: every
+    # kind, the hidden sijainti row included, gained an empty `hidden`.
+    for kind, row in stored.items():
+        assert json.loads(row["draft"])["hidden"] == [], kind
     conn.close()
 
 
@@ -845,8 +871,11 @@ def test_migration_8_appends_its_keys_to_every_frozen_row_byte_for_byte(
     # slice alone, exactly as the two above are: that is what keeps the
     # expectation derived from the schema while still failing if the schema's
     # order changes, instead of quietly agreeing with any tail at all.
+    #
+    # And LLM-COP-83's migration 17 appended `hidden` to every kind, so every
+    # kind is first read one key short through before_17.
     for kind, row in stored.items():
-        declared = list(FIELDS[kind])
+        declared = before_17(kind)
         if kind == "hero":
             assert declared[-4:] == [
                 "background",
@@ -955,8 +984,9 @@ def test_migration_9_appends_the_background_keys_byte_for_byte(tmp_path):
     # at migration 9, and USR-COP-2's migration 11 appended two more after it.
     # The trim is itself asserted, so reordering FIELDS still fails here —
     # the idiom test_migration_8_appends_its_keys_to_every_frozen_row_byte_for_byte
-    # already uses for the same reason.
-    declared = list(FIELDS["hero"])
+    # already uses for the same reason. before_17 takes migration 17's
+    # `hidden` off first.
+    declared = before_17("hero")
     assert declared[-2:] == ["color_main", "color_accent"]
     assert list(json.loads(hero["draft"])) == declared[:-2]
     # draft and published moved together, so no badge can have flipped.
@@ -1051,7 +1081,8 @@ def test_migration_11_appends_its_two_keys_to_the_frozen_hero_text_byte_for_byte
         "color_main",
         "color_accent",
     ]
-    assert list(json.loads(hero["draft"])) == list(FIELDS["hero"])
+    # Migration 17's `hidden` is not run here (LLM-COP-83).
+    assert list(json.loads(hero["draft"])) == before_17("hero")
     # draft and published moved together, so no badge can have flipped.
     assert hero["draft"] == hero["published"]
     conn.close()
@@ -1330,8 +1361,9 @@ def test_migration_12_is_idempotent(tmp_path):
     # The first pass really did reach the yhteydenotto row — otherwise a
     # second pass matching it would be true of a migration that does nothing
     # at all. migrate() runs the whole chain, so the expectation is the last
-    # splice for this kind — migration 16's since LLM-COP-69.
-    assert first["yhteydenotto"][3] == MIGRATED_16_YHTEYDENOTTO
+    # splice for this kind — migration 16's since LLM-COP-69, migration 17's
+    # since LLM-COP-83.
+    assert first["yhteydenotto"][3] == MIGRATED_17_YHTEYDENOTTO
 
     database._migration_12(conn)
 
@@ -1427,8 +1459,9 @@ def test_migration_9_copies_the_stored_portrait_rather_than_blanking_it(
     assert upgraded["portrait_alt"] == PLANTED_ALT
     # And the copy did not disturb the order the byte test pins. Two keys
     # short of the schema's tail for the same reason the byte test is: this
-    # chain stops at migration 9, and migration 11 appended two more.
-    declared = list(FIELDS["hero"])
+    # chain stops at migration 9, and migration 11 appended two more (and
+    # migration 17 one after those, which before_17 takes off).
+    declared = before_17("hero")
     assert declared[-2:] == ["color_main", "color_accent"]
     assert list(upgraded) == declared[:-2]
     assert hero["draft"] == hero["published"]
@@ -1459,8 +1492,8 @@ def test_migration_9_is_idempotent(tmp_path):
     # The first pass really did reach the hero — otherwise a second pass
     # matching it would be true of a migration that does nothing at all.
     # migrate() runs the whole chain, so the expectation is the LAST splice
-    # (USR-COP-2's), not migration 9's own.
-    assert first["hero"][3] == MIGRATED_11_HERO_DRAFT
+    # (USR-COP-2's until LLM-COP-83's), not migration 9's own.
+    assert first["hero"][3] == MIGRATED_17_HERO_DRAFT
 
     database._migration_9(conn)
 
@@ -1587,7 +1620,7 @@ def test_migration_14_appends_its_keys_to_every_frozen_row_byte_for_byte(
     for kind in MIGRATION_14_KINDS:
         keys = list(json.loads(stored[kind]["draft"]))
         assert keys[-3:] == ["image", "image_alt", "image_shape"], kind
-        assert keys == list(FIELDS[kind]), kind
+        assert keys == before_17(kind), kind  # migration 17 is not run here
 
     # tietoa's two columns differed before the upgrade (the artifact is
     # deliberately dirty there) and must still differ afterwards, by exactly
@@ -1727,7 +1760,7 @@ def test_migration_14_copies_the_heros_portrait_into_tietoa(tmp_path):
     # image_shape has no per-row source and stays the empty circle.
     assert upgraded["image_shape"] == ""
     # And the copy did not disturb the order the byte test pins.
-    assert list(upgraded) == list(FIELDS["tietoa"])
+    assert list(upgraded) == before_17("tietoa")
     # The other three kinds get the CONSTANT, not the copy: they drew no
     # picture before the upgrade, so "" is the value that reproduces their
     # page and a copy would invent one. Without this the test would pass
@@ -2030,10 +2063,57 @@ def test_migration_16_appends_form_off_to_the_frozen_yhteydenotto_byte_for_byte(
             FROZEN_BADGES[kind]
         ), kind
     # The upgraded payload is the declared schema, so the owner's first save
-    # is a no-op.
-    assert list(json.loads(stored["yhteydenotto"]["draft"])) == list(
-        FIELDS["yhteydenotto"]
+    # is a no-op — short only of migration 17's `hidden` (LLM-COP-83),
+    # which is not run here.
+    assert list(json.loads(stored["yhteydenotto"]["draft"])) == before_17(
+        "yhteydenotto"
     )
+    conn.close()
+
+
+def test_migration_17_appends_hidden_to_every_frozen_row_byte_for_byte(
+    tmp_path,
+):
+    """LLM-COP-83's migration over the real stored text, migrations 7 to 16
+    called directly first so _migration_17 is the last thing that touches
+    the store.
+
+    The hero and the contact band must equal their last frozen splices with
+    `, "hidden": []` before the closing brace, and every other non-NULL
+    column must be its own pre-migration text with that same suffix — a pure
+    string transform, so a serialiser change (separators, ensure_ascii,
+    sort_keys) shows up as a diff. A NULL previous_published stays NULL, and
+    every badge is still FROZEN_BADGES'.
+    """
+    assert MIGRATED_17_YHTEYDENOTTO.count('"hidden"') == 1
+    assert MIGRATED_17_HERO_DRAFT.count('"hidden"') == 1
+
+    conn = upgraded_to_14(tmp_path / "seventeen.sqlite3")
+    database._migration_15(conn)
+    database._migration_16(conn)
+    before = rows_by_kind(conn)
+    # The precondition: the two chains are where migration 16 left them.
+    assert before["yhteydenotto"]["draft"] == MIGRATED_16_YHTEYDENOTTO
+    assert before["hero"]["draft"] == MIGRATED_11_HERO_DRAFT
+
+    database._migration_17(conn)
+
+    stored = rows_by_kind(conn)
+    assert stored["hero"]["draft"] == MIGRATED_17_HERO_DRAFT
+    assert stored["hero"]["published"] == MIGRATED_17_HERO_DRAFT
+    assert stored["yhteydenotto"]["draft"] == MIGRATED_17_YHTEYDENOTTO
+    assert stored["yhteydenotto"]["published"] == MIGRATED_17_YHTEYDENOTTO
+    assert set(stored) == set(FIELDS)
+    for kind, row in stored.items():
+        for column in ("draft", "published", "previous_published"):
+            old = before[kind][column]
+            if old is None:
+                assert row[column] is None, (kind, column)
+                continue
+            assert row[column] == old[:-1] + MIGRATION_17_SUFFIX, (kind, column)
+        assert badge(row["state"], row["draft"], row["published"]) == (
+            FROZEN_BADGES[kind]
+        ), kind
     conn.close()
 
 
@@ -2142,8 +2222,8 @@ def test_the_upgraded_install_is_idempotent(tmp_path):
     # for the same reason: migrate() now runs 7, 8 AND 9, so the expectation
     # is the third splice. USR-COP-2 moved it on a third time, and the reason
     # has not changed: migrate() now runs 11 as well, so the expectation is
-    # the fourth splice.
-    assert before["hero"][3] == MIGRATED_11_HERO_DRAFT
+    # the fourth splice. LLM-COP-83's migration 17 is the fifth.
+    assert before["hero"][3] == MIGRATED_17_HERO_DRAFT
 
     database._migration_7(conn)
 

@@ -1,5 +1,6 @@
-"""The contact band's owner switches: is the availability notice shown and
-what does it say, and is the visitor message form off?
+"""The owner's show/hide switches: is the contact band's availability notice
+shown and what does it say, is the visitor message form off, and is a given
+element of a section switched off (shown, LLM-COP-83)?
 
 USR-COP-4. Two plain fields carry it. yhteydenotto.notice_text is the
 owner's own sentence — "Valitettavasti tällä hetkellä ei ole aikoja",
@@ -35,6 +36,13 @@ notice_on on purpose: only the exact value "off" turns the visitor form off,
 so an unset, corrupt or unrecognised value falls back to the form being on,
 as it was before the flag existed, and never takes the owner's contact
 channel down.
+
+LLM-COP-83 adds shown(payload, name), which answers for every section kind
+whether one element is drawn: the payload's `hidden` list names the
+elements the owner switched off (app/fields.py's HIDEABLE lists which may
+be). Same rules again: isinstance first, and anything the resolver does not
+recognise — a missing list, a string, a list of objects — shows the element,
+because a corrupt value must never take the owner's text off the page.
 """
 
 # The one stored value that means shown. Anything else — "", "ON", "kyllä",
@@ -88,3 +96,23 @@ def contact_form_off(value):
     "off", and the comparison must not raise on it.
     """
     return isinstance(value, str) and value == FORM_OFF
+
+
+def shown(payload, name):
+    """False only when PAYLOAD is a dict whose `hidden` is a list holding
+    the exact str NAME; True for anything else — never a raise.
+
+    The isinstance on `hidden` comes before the membership test for the
+    reason notice_shown states: `name in value` on a stored str is a
+    substring test ("title" in "subtitle"), and on a stored object it is a
+    key test, so neither may be reached. Items are compared one by one,
+    each isinstance-checked, so only an item that is exactly the str NAME
+    hides anything.
+    Registered as a template filter (app/__init__.py): `p|shown("title")`.
+    """
+    if not isinstance(payload, dict):
+        return True
+    hidden = payload.get("hidden")
+    if not isinstance(hidden, list):
+        return True
+    return not any(isinstance(item, str) and item == name for item in hidden)

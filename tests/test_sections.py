@@ -121,6 +121,9 @@ def test_site_chrome_of_a_store_with_no_hero_row_is_empty_not_an_error(conn):
         # for every other key — which is also what keeps the <style> block
         # absent rather than empty on a store with no hero row at all.
         "site_colors_css": "",
+        # LLM-COP-83: the header's contact button switch. A missing hero
+        # row hides nothing, the button shown as it was before the switch.
+        "header_contact_shown": True,
     }
 
 
@@ -138,6 +141,27 @@ def test_site_chrome_reads_the_draft_column_when_asked(conn):
     conn.commit()
     assert site_chrome(conn, "draft")["site_brand"] == "Luonnosnimi"
     assert site_chrome(conn)["site_brand"] != "Luonnosnimi"
+
+
+def test_header_flag_per_column(conn):
+    """The header's contact button switch is read from the hero payload of
+    the column asked for (LLM-COP-83): the draft preview shows the owner's
+    unpublished choice, the public page the published one. Planted defect
+    this catches: reading the published column for both."""
+    _seeded(conn)
+    row = conn.execute(
+        "SELECT id, draft FROM sections WHERE kind = 'hero'"
+    ).fetchone()
+    payload = json.loads(row["draft"])
+    payload["hidden"] = ["header_contact"]
+    conn.execute(
+        "UPDATE sections SET draft = ? WHERE id = ?",
+        (json.dumps(payload, ensure_ascii=False), row["id"]),
+    )
+    conn.commit()
+    assert site_chrome(conn, "draft")["header_contact_shown"] is False
+    assert site_chrome(conn, "published")["header_contact_shown"] is True
+    assert site_chrome(conn)["header_contact_shown"] is True
 
 
 # --- the contact dialog's copy (USR-COP-1) ----------------------------------
@@ -281,4 +305,6 @@ def test_site_chrome_returns_only_flat_scalars(conn):
 
     assert chrome  # not vacuously true over an empty dict
     for name, value in chrome.items():
-        assert isinstance(value, str), (name, type(value).__name__)
+        # LLM-COP-83's header_contact_shown is a bool, contact_dialog_copy's
+        # contact_form_off precedent: still a flat scalar, never a dict.
+        assert isinstance(value, (str, bool)), (name, type(value).__name__)

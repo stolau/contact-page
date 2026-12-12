@@ -23,7 +23,7 @@ from .fields import ANCHORS, NAV_LABELS
 from .images import bp as images_bp
 from .images import image_url
 from .messages import bp as messages_bp
-from .notice import contact_notice
+from .notice import contact_notice, shown
 from .sanitize import sanitize_rich
 from .sectionlist import bp as sectionlist_bp
 from .sections import contact_dialog_copy, site_chrome, visible_sections
@@ -258,6 +258,11 @@ def create_app(instance_path=None):
     # Registered here for the reason contact_notice's registration gives
     # directly above — one filter registry covers all three renderers.
     app.add_template_filter(tel_href, "tel_href")
+
+    # Whether one element of a section is drawn, from the payload's `hidden`
+    # list (LLM-COP-83, app/notice.py): `p|shown("title")`. Registered here
+    # for the reason contact_notice's registration gives above.
+    app.add_template_filter(shown, "shown")
 
     # How a section's own picture is cropped (LLM-COP-28), resolved from the
     # stored value and never trusted raw (app/shapes.py). Registered here for
