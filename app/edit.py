@@ -24,6 +24,7 @@ from .fields import (
     SECTION_NAMES,
 )
 from .images import collect_unreferenced
+from .layouts import LAYOUT_DESKTOP_CHOICES, LAYOUT_PHONE_CHOICES
 from .palette import ROLE_TOKENS
 from .sanitize import validate_payload
 from .sections import (
@@ -99,6 +100,10 @@ def muokkaa():
         # section's draft in edit.js rather than from a server-rendered
         # attribute — the arrangement the Ilmoitus row already has.
         shapes=SHAPE_CHOICES,
+        # The PC and phone layout rows' choices (LLM-COP-89), passed the way
+        # shapes is: the vocabularies live in app/layouts.py.
+        layouts_desktop=LAYOUT_DESKTOP_CHOICES,
+        layouts_phone=LAYOUT_PHONE_CHOICES,
         active_style=active_style,
         color_defaults=color_defaults,
     )

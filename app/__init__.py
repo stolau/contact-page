@@ -22,6 +22,7 @@ from .edit import bp as edit_bp
 from .fields import ANCHORS, NAV_LABELS
 from .images import bp as images_bp
 from .images import image_url
+from .layouts import resolve_layout_desktop, resolve_layout_phone
 from .messages import bp as messages_bp
 from .notice import contact_notice, shown
 from .sanitize import sanitize_rich
@@ -273,6 +274,13 @@ def create_app(instance_path=None):
     # reads `p.image_shape|image_shape` — the field's raw value in, the
     # renderable one out.
     app.add_template_filter(resolve_shape, "image_shape")
+
+    # A split section's PC and phone layout (LLM-COP-89), resolved from the
+    # stored value and never trusted raw (app/layouts.py). Registered here
+    # for the reason contact_notice's registration gives above, and named
+    # after the field as image_shape is: `p.layout_desktop|layout_desktop`.
+    app.add_template_filter(resolve_layout_desktop, "layout_desktop")
+    app.add_template_filter(resolve_layout_phone, "layout_phone")
 
     @app.template_filter("render_rich")
     def render_rich(value):
