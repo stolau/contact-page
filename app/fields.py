@@ -166,6 +166,14 @@ FIELDS = {
         "image_shape": {"type": "plain"},
         # LLM-COP-83: switched-off elements — see hero.hidden.
         "hidden": {"type": "list", "item": "plain"},
+        # LLM-COP-89 (back end of LLM-COP-84): this split section's layout,
+        # one choice for PC and one for phone. Two `plain` values with a
+        # constrained vocabulary, resolved in Python (app/layouts.py); ""
+        # is today's look on both. Only the four split kinds carry them.
+        # No FIELD_LABELS entry, the image_shape precedent: the panel's own
+        # button rows edit them, and a generated text box must not.
+        "layout_desktop": {"type": "plain"},
+        "layout_phone": {"type": "plain"},
     },
     "palvelut": {
         "services": {"type": "list", "item": "plain"},
@@ -180,6 +188,9 @@ FIELDS = {
         "image_shape": {"type": "plain"},
         # LLM-COP-83: switched-off elements — see hero.hidden.
         "hidden": {"type": "list", "item": "plain"},
+        # LLM-COP-89: PC and phone layout — see tietoa.layout_desktop.
+        "layout_desktop": {"type": "plain"},
+        "layout_phone": {"type": "plain"},
     },
     "vastaanottoajat": {
         "days": {"type": "list", "item": {"label": "plain", "hours": "plain"}},
@@ -191,6 +202,9 @@ FIELDS = {
         "image_shape": {"type": "plain"},
         # LLM-COP-83: switched-off elements — see hero.hidden.
         "hidden": {"type": "list", "item": "plain"},
+        # LLM-COP-89: PC and phone layout — see tietoa.layout_desktop.
+        "layout_desktop": {"type": "plain"},
+        "layout_phone": {"type": "plain"},
     },
     "yhteydenotto": {
         "name_label": {"type": "plain"},
@@ -237,6 +251,9 @@ FIELDS = {
         "image_shape": {"type": "plain"},
         # LLM-COP-83: switched-off elements — see hero.hidden.
         "hidden": {"type": "list", "item": "plain"},
+        # LLM-COP-89: PC and phone layout — see tietoa.layout_desktop.
+        "layout_desktop": {"type": "plain"},
+        "layout_phone": {"type": "plain"},
     },
 }
 

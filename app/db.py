@@ -1019,6 +1019,51 @@ def _migration_17(conn):
             )
 
 
+def _migration_18(conn):
+    # Each split section's layout (LLM-COP-89, back end of LLM-COP-84):
+    # layout_desktop and layout_phone, appended after `hidden` on tietoa,
+    # palvelut, vastaanottoajat and sijainti in all three columns. "" is the
+    # value that reproduces the page the install rendered a moment before
+    # the upgrade — _migration_8's rule — because app/layouts.py resolves ""
+    # to today's alternation on PC and today's stack on a phone.
+    #
+    # Needed, not tidy, for _migration_16's reason: validate_payload 400s a
+    # payload short of a declared key, and restore copies previous_published
+    # verbatim into draft.
+    #
+    # The literal is FROZEN and no app.fields is imported, for the reason
+    # _migration_4 states. setdefault APPENDS and never overwrites, so a
+    # backfilled row's key order equals FIELDS declaration order, a row
+    # already carrying the keys is byte-untouched, and the same constant
+    # suffix on every column keeps draft == published where it held: no
+    # badge moves. Only the four split kinds are read; hero and yhteydenotto
+    # declare neither key and are left entirely alone.
+    defaults = {"layout_desktop": "", "layout_phone": ""}
+    columns = ("draft", "published", "previous_published")
+    rows = conn.execute(
+        "SELECT id, draft, published, previous_published FROM sections"
+        " WHERE kind IN ('tietoa', 'palvelut', 'vastaanottoajat', 'sijainti')"
+    ).fetchall()
+    for row in rows:
+        # Indexed positionally: a migration must not depend on the caller
+        # having set sqlite3.Row (app/db.py:110-113).
+        section_id = row[0]
+        for offset, column in enumerate(columns, start=1):
+            text = row[offset]
+            if not text:
+                continue
+            payload = json.loads(text)
+            for key, value in defaults.items():
+                payload.setdefault(key, value)
+            new_text = json.dumps(payload, ensure_ascii=False)
+            if new_text == text:
+                continue
+            conn.execute(
+                f"UPDATE sections SET {column} = ? WHERE id = ?",
+                (new_text, section_id),
+            )
+
+
 MIGRATIONS = [
     _migration_1,
     _migration_2,
@@ -1037,6 +1082,7 @@ MIGRATIONS = [
     _migration_15,
     _migration_16,
     _migration_17,
+    _migration_18,
 ]
 
 

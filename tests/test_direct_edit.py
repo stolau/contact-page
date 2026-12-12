@@ -742,6 +742,29 @@ EXCLUDED_SCALARS = {
     ),
 }
 
+# LLM-COP-89's two layout keys, the same on each of the four split kinds, so
+# one reason per key rather than four near-copies of it.
+_LAYOUT_EXCLUSIONS = {
+    "layout_desktop": (
+        "not content — it names how the split section is laid out on PC"
+        " (app/layouts.py: automatic, wide, picture left, picture right), so"
+        " there is no element on either public page whose text it is. It is"
+        " resolved before it reaches the page, and only ever as a class, so"
+        " an in-place editor would write into a value it cannot read back."
+        " No FIELD_LABELS entry: the panel's button row is its only editor."
+    ),
+    "layout_phone": (
+        "not content — it names how the split section is laid out on a phone"
+        " (app/layouts.py: stacked or tabs), resolved before it reaches the"
+        " page and only ever as a class, so no element's text is ever this"
+        " field's value. No FIELD_LABELS entry: the panel's button row is"
+        " its only editor."
+    ),
+}
+for _kind in ("tietoa", "palvelut", "vastaanottoajat", "sijainti"):
+    for _key, _reason in _LAYOUT_EXCLUSIONS.items():
+        EXCLUDED_SCALARS[(_kind, _key)] = _reason
+
 # 51 scalars across the six kinds: LLM-COP-25's ten, LLM-COP-30's two,
 # USR-COP-2's two, USR-COP-4's two and LLM-COP-28's twelve. EXACTLY ONE OF
 # THE TWO COUNTS BELOW MOVES — the excluded one — and the bound one does not.
@@ -810,7 +833,9 @@ EXCLUDED_SCALARS = {
 BOUND_SCALAR_COUNT = 23
 # LLM-COP-69 excluded yhteydenotto.form_off, so EXCLUDED_SCALAR_COUNT moved
 # by one and BOUND_SCALAR_COUNT did not: no template binds the flag.
-EXCLUDED_SCALAR_COUNT = 29
+# LLM-COP-89 excluded the two layout keys on the four split kinds, so it
+# moved by eight, and again no template binds them.
+EXCLUDED_SCALAR_COUNT = 37
 
 
 def test_every_scalar_field_is_bound_or_excluded(direct_html):

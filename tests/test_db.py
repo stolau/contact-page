@@ -2019,7 +2019,7 @@ def test_migration_15_writes_no_section_payload(tmp_path):
     c.close()
 
 
-def test_the_migration_head_is_seventeen(tmp_path):
+def test_the_migration_head_is_eighteen(tmp_path):
     """The head, named literally here and in one other place.
 
     Every other version assertion in this file is written as
@@ -2032,12 +2032,12 @@ def test_the_migration_head_is_seventeen(tmp_path):
     It is not quite alone, and LLM-COP-38 corrected this line rather than
     carrying its inaccuracy forward: the second literal head is
     tests/test_prechange_upgrade.py's frozen-v6 upgrade test, which asserts
-    `version == len(database.MIGRATIONS) == 17`. Both move together, and a
+    `version == len(database.MIGRATIONS) == 18`. Both move together, and a
     re-grep for the number is what proves there is no third.
 
     It did that job for LLM-COP-30, again for USR-COP-4, again for
     LLM-COP-39, again for LLM-COP-28, again for LLM-COP-38, again for
-    LLM-COP-69 and again for LLM-COP-83, each of which
+    LLM-COP-69, again for LLM-COP-83 and again for LLM-COP-89, each of which
     found it red and moved it here rather than silencing it. Rename it with
     the number, so the test's name keeps stating the head instead of a head
     it used to have.
@@ -2055,7 +2055,7 @@ def test_the_migration_head_is_seventeen(tmp_path):
     both landed, neither number moved, and the reserved no-op that had been
     holding slot 12 was deleted rather than renumbered.
     """
-    assert len(database.MIGRATIONS) == 17
+    assert len(database.MIGRATIONS) == 18
     assert database.MIGRATIONS[8] is database._migration_9
     assert database.MIGRATIONS[9] is database._migration_10
     assert database.MIGRATIONS[10] is database._migration_11
@@ -2073,11 +2073,13 @@ def test_the_migration_head_is_seventeen(tmp_path):
     assert database.MIGRATIONS[15] is database._migration_16
     # LLM-COP-83's switched-off elements list, `hidden`, on every kind.
     assert database.MIGRATIONS[16] is database._migration_17
+    # LLM-COP-89's split layout keys on the four split kinds.
+    assert database.MIGRATIONS[17] is database._migration_18
 
     c = database.connect(str(tmp_path / "head.sqlite3"))
     database.migrate(c)
     (version,) = c.execute("PRAGMA user_version").fetchone()
-    assert version == 17
+    assert version == 18
     c.close()
 
 
@@ -2170,15 +2172,20 @@ def test_migration_16_leaves_a_row_that_already_holds_the_key_untouched(
 
 def _v16_store(path, style):
     """A database at exactly version 16 holding the seeded site as a
-    version-16 install held it: every payload without `hidden`, draft ==
-    published, hero.style set to STYLE. The slice and the PRAGMA are
-    literals, for the reason _v11_database states."""
+    version-16 install held it: every payload without `hidden` (and without
+    migration 18's layout keys, which came later), draft == published,
+    hero.style set to STYLE. The slice and the PRAGMA are literals, for the
+    reason _v11_database states."""
     c = database.connect(str(path))
     for migration in database.MIGRATIONS[:16]:
         migration(c)
     c.execute("PRAGMA user_version = 16")
     for position, (kind, seeded) in enumerate(SEED_SECTIONS):
-        payload = {key: value for key, value in seeded.items() if key != "hidden"}
+        payload = {
+            key: value
+            for key, value in seeded.items()
+            if key not in ("hidden", "layout_desktop", "layout_phone")
+        }
         if kind == "hero":
             payload["style"] = style
         text = json.dumps(payload, ensure_ascii=False)
@@ -2271,6 +2278,117 @@ def test_migration_17_leaves_a_row_that_already_holds_the_key_untouched(
     database._migration_17(c)
 
     after = _sections_by_kind(c)["tietoa"]
+    for column in ("draft", "published", "previous_published"):
+        assert after[column] == text, column
+    c.close()
+
+
+# --- migration 18: the split layout keys (LLM-COP-89) -----------------------
+
+SPLIT_KINDS = ("tietoa", "palvelut", "vastaanottoajat", "sijainti")
+
+
+def _v17_store(path, style):
+    """A database at exactly version 17 holding the seeded site as a
+    version-17 install held it: `hidden` [] on every payload, neither layout
+    key, draft == published, hero.style set to STYLE. The slice and the
+    PRAGMA are literals, for the reason _v11_database states."""
+    c = database.connect(str(path))
+    for migration in database.MIGRATIONS[:17]:
+        migration(c)
+    c.execute("PRAGMA user_version = 17")
+    for position, (kind, seeded) in enumerate(SEED_SECTIONS):
+        payload = {
+            key: value
+            for key, value in seeded.items()
+            if key not in ("layout_desktop", "layout_phone")
+        }
+        if kind == "hero":
+            payload["style"] = style
+        text = json.dumps(payload, ensure_ascii=False)
+        c.execute(
+            "INSERT INTO sections (kind, position, state, draft, published,"
+            " previous_published) VALUES (?, ?, 'published', ?, ?, ?)",
+            (kind, position, text, text, text),
+        )
+    c.commit()
+    return c
+
+
+@pytest.mark.parametrize("style", ["", "v2"])
+def test_migration_18_byte_identical_page(tmp_path, monkeypatch, style):
+    """A version-17 store gains layout_desktop and layout_phone, both "", as
+    the last two keys of the four split kinds in all three columns, serves
+    `/` byte for byte as it did before the upgrade on both skins, validates,
+    keeps FIELDS' key order and moves no badge; hero and yhteydenotto rows
+    are byte-untouched. Planted defect this catches: the keys added to all
+    six kinds."""
+    instance = tmp_path / "instance"
+    instance.mkdir()
+    c = _v17_store(instance / "site.sqlite3", style)
+    before = _sections_by_kind(c)
+    for kind, row in before.items():
+        assert "layout_desktop" not in json.loads(row["draft"]), kind
+    c.close()
+
+    with monkeypatch.context() as m:
+        m.setattr(database, "MIGRATIONS", database.MIGRATIONS[:17])
+        old = create_app(instance_path=str(instance)).test_client().get("/")
+    assert old.status_code == 200
+
+    app = create_app(instance_path=str(instance))
+    new = app.test_client().get("/")
+    assert new.status_code == 200
+    assert new.get_data() == old.get_data()
+    assert ("style-v2.css" in new.get_data(as_text=True)) == (style == "v2")
+
+    c = database.connect(app.config["DATABASE"])
+    (version,) = c.execute("PRAGMA user_version").fetchone()
+    assert version == len(database.MIGRATIONS)
+    after = _sections_by_kind(c)
+    c.close()
+    assert set(after) == set(FIELDS)
+    for kind, row in after.items():
+        for column in ("draft", "published", "previous_published"):
+            payload = json.loads(row[column])
+            if kind in SPLIT_KINDS:
+                assert payload["layout_desktop"] == "", (kind, column)
+                assert payload["layout_phone"] == "", (kind, column)
+            else:
+                assert row[column] == before[kind][column], (kind, column)
+            assert list(payload) == list(FIELDS[kind]), (kind, column)
+            clean, errors = validate_payload(kind, payload)
+            assert errors == {}, (kind, column, errors)
+            assert json.dumps(clean, ensure_ascii=False) == row[column]
+        old_row = before[kind]
+        assert badge(row["state"], row["draft"], row["published"]) == badge(
+            old_row["state"], old_row["draft"], old_row["published"]
+        ), kind
+
+
+def test_migration_18_leaves_a_row_that_already_holds_the_keys_untouched(
+    tmp_path,
+):
+    """setdefault, not assignment: a row whose owner already chose a layout
+    keeps it, byte for byte, so the choice survives a re-run."""
+    c = _v17_store(tmp_path / "v17.sqlite3", "")
+    row = c.execute(
+        "SELECT id, draft FROM sections WHERE kind = 'palvelut'"
+    ).fetchone()
+    payload = json.loads(row["draft"])
+    payload["layout_desktop"] = "right"
+    payload["layout_phone"] = "tabs"
+    text = json.dumps(payload, ensure_ascii=False)
+    c.execute(
+        "UPDATE sections SET draft = ?, published = ?, previous_published = ?"
+        " WHERE id = ?",
+        (text, text, text, row["id"]),
+    )
+    c.commit()
+
+    database._migration_18(c)
+
+    after = _sections_by_kind(c)["palvelut"]
     for column in ("draft", "published", "previous_published"):
         assert after[column] == text, column
     c.close()

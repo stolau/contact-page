@@ -317,6 +317,50 @@ body {
   color: var(--accent);
   font-weight: bold;
 }
+/* The split band's two layout rows (LLM-COP-84), the shape row's box and
+   marking with the design's arrangement: the title on its own line and the
+   choices sharing the line below, so four of them fit the panel's width.
+   Their own classes for the reason the shape row has its own, and the same
+   [hidden] companion, owed for the same reason — edit.js hides them for
+   every kind that declares no layout. */
+.asettelu-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  margin-bottom: 1.2rem;
+}
+.asettelu-row[hidden] { display: none; }
+.asettelu-text { flex: 1 0 100%; font-size: 0.95rem; margin-bottom: 0.3rem; }
+.asettelu-option {
+  flex: 1 1 auto;
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.4rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+.asettelu-option.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: bold;
+}
+/* Greyed on Perus, where the page does not read the layout: the title, the
+   note and every button muted, the stored choice still marked. */
+.asettelu-off .asettelu-text { color: var(--muted); }
+.asettelu-option:disabled {
+  color: var(--muted);
+  border-color: var(--line);
+  background: #f4f1ec;
+  cursor: not-allowed;
+}
+.asettelu-option.active:disabled { border-color: var(--muted); }
 .kuva-icon {
   width: 2.4rem; height: 2.4rem;
   border: 2px dashed var(--line);

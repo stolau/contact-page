@@ -976,7 +976,8 @@ def test_a_section_reaches_the_public_page_once_it_has_real_content(
     # empty shape to the circle.
     #
     # LLM-COP-83 appended `hidden` to every kind: [] here, nothing switched
-    # off, by the same rule.
+    # off, by the same rule. LLM-COP-89 appended the two layout keys to the
+    # split kinds: "" here, today's look, by the same rule.
     assert logged_in_admin.put(
         f"/api/sections/{section_id}/draft",
         json={
@@ -986,6 +987,8 @@ def test_a_section_reaches_the_public_page_once_it_has_real_content(
             "image_alt": "",
             "image_shape": "",
             "hidden": [],
+            "layout_desktop": "",
+            "layout_phone": "",
         },
         headers=JSON_ACCEPT,
     ).status_code == 200

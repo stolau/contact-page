@@ -167,6 +167,8 @@ NEW_FIELD_TAILS = {
         "image_alt",
         "image_shape",
         "hidden",  # LLM-COP-83, see hero
+        "layout_desktop",  # LLM-COP-89, the split layout
+        "layout_phone",
     ],
     "palvelut": [
         "services",
@@ -183,6 +185,8 @@ NEW_FIELD_TAILS = {
         "image_alt",
         "image_shape",
         "hidden",  # LLM-COP-83, see hero
+        "layout_desktop",  # LLM-COP-89, the split layout
+        "layout_phone",
     ],
     "vastaanottoajat": [
         "days",
@@ -199,6 +203,8 @@ NEW_FIELD_TAILS = {
         "image_alt",
         "image_shape",
         "hidden",  # LLM-COP-83, see hero
+        "layout_desktop",  # LLM-COP-89, the split layout
+        "layout_phone",
     ],
     "yhteydenotto": [
         "name_label",
@@ -237,6 +243,8 @@ NEW_FIELD_TAILS = {
         "image_alt",
         "image_shape",
         "hidden",  # LLM-COP-83, see hero
+        "layout_desktop",  # LLM-COP-89, the split layout
+        "layout_phone",
     ],
 }
 
@@ -317,9 +325,10 @@ NOT_HIDEABLE = {
 def test_hideable_names_are_fields():
     """Every switchable name is a key of its own kind, except hero's
     header_contact (the header button, which has no field), none is a
-    picture, alt text or chrome key, no name repeats, and every kind ends in
-    `hidden`, a list of plain strings with no label. Planted defect this
-    catches: `portrait` added to HIDEABLE["hero"]."""
+    picture, alt text or chrome key, no name repeats, and every kind carries
+    `hidden`, a list of plain strings with no label — last, or followed only
+    by LLM-COP-89's two layout keys on the four split kinds. Planted defect
+    this catches: `portrait` added to HIDEABLE["hero"]."""
     assert list(HIDEABLE) == list(FIELDS)
     for kind, names in HIDEABLE.items():
         assert names, kind
@@ -329,11 +338,36 @@ def test_hideable_names_are_fields():
                 continue
             assert name in FIELDS[kind], (kind, name)
         assert not set(names) & NOT_HIDEABLE, kind
-        assert list(FIELDS[kind])[-1] == "hidden", kind
+        tail = ["hidden"] + (LAYOUT_KEYS if kind in SPLIT_KINDS else [])
+        assert list(FIELDS[kind])[-len(tail):] == tail, kind
         assert FIELDS[kind]["hidden"] == {"type": "list", "item": "plain"}, kind
         assert "hidden" not in FIELD_LABELS[kind], kind
     assert "header_contact" in HIDEABLE["hero"]
     assert "header_contact" not in FIELDS["hero"]
+
+
+# LLM-COP-89: the kinds whose section is split into two halves, and the two
+# keys that store each one's PC and phone layout.
+SPLIT_KINDS = ("tietoa", "palvelut", "vastaanottoajat", "sijainti")
+LAYOUT_KEYS = ["layout_desktop", "layout_phone"]
+
+
+def test_layout_keys_close_the_four_kinds():
+    """LLM-COP-89: tietoa, palvelut, vastaanottoajat and sijainti end in
+    `hidden, layout_desktop, layout_phone`, both layout keys plain; hero and
+    yhteydenotto declare neither; neither has a FIELD_LABELS entry, so the
+    generated form never draws a text box for them. Planted defect this
+    catches: a label added for layout_desktop."""
+    for kind in SPLIT_KINDS:
+        assert list(FIELDS[kind])[-3:] == ["hidden"] + LAYOUT_KEYS, kind
+        for key in LAYOUT_KEYS:
+            assert FIELDS[kind][key] == {"type": "plain"}, (kind, key)
+    for kind in ("hero", "yhteydenotto"):
+        for key in LAYOUT_KEYS:
+            assert key not in FIELDS[kind], (kind, key)
+    for kind in FIELDS:
+        for key in LAYOUT_KEYS:
+            assert key not in FIELD_LABELS[kind], (kind, key)
 
 
 def test_nav_label_map():

@@ -28,6 +28,7 @@ import pytest
 
 from app import db as database
 from app.fields import FIELD_LABELS, FIELDS, HIDEABLE
+from app.layouts import LAYOUT_DESKTOP_CHOICES, LAYOUT_PHONE_CHOICES
 from app.palette import ROLE_TOKENS
 from app.sections import badge, draft_sections
 from app.seed import SEED_SECTIONS
@@ -442,6 +443,72 @@ def test_hidden_round_trips_draft_route(logged_in_admin, app):
     assert draft["hidden"] == ["title"]
     assert draft["title"] == SEED_BY_KIND["hero"]["title"]
     assert list(draft) == list(FIELDS["hero"])
+
+
+def test_panel_receives_layout_choices(logged_in_admin, app):
+    """GET /muokkaa hands edit.html both layout vocabularies from
+    app/layouts.py (LLM-COP-89), the way it hands it SHAPE_CHOICES, so the
+    panel's PC and phone rows draw one button per choice. The rows
+    themselves are LLM-COP-84's; this pins what the template receives and
+    that each row draws one button per choice with its data value.
+    Planted defects this catches: `layouts_phone=` omitted; a row's buttons
+    drawn without data-layout."""
+    from flask import template_rendered
+
+    seen = []
+
+    def record(sender, template, context, **extra):
+        if template.name == "edit.html":
+            seen.append(context)
+
+    template_rendered.connect(record, app)
+    try:
+        response = logged_in_admin.get("/muokkaa")
+        assert response.status_code == 200
+    finally:
+        template_rendered.disconnect(record, app)
+    assert len(seen) == 1
+    assert seen[0]["layouts_desktop"] == LAYOUT_DESKTOP_CHOICES
+    assert seen[0]["layouts_phone"] == LAYOUT_PHONE_CHOICES
+
+    # And the rows draw them (LLM-COP-84): one button per choice, in order,
+    # carrying its value in data-layout and its label as its text, inside
+    # the row whose data-field names the key it writes. The "" choice is a
+    # button too — it is Automaattinen and Allekkain, not an absence.
+    page = response.get_data(as_text=True)
+    for field, choices in (
+        ("layout_desktop", LAYOUT_DESKTOP_CHOICES),
+        ("layout_phone", LAYOUT_PHONE_CHOICES),
+    ):
+        row = re.search(
+            rf'<div class="asettelu-row" data-field="{field}" hidden>(.*?)</div>',
+            page,
+            re.DOTALL,
+        )
+        assert row, field
+        buttons = re.findall(
+            r'<button type="button" class="asettelu-option"'
+            r' data-layout="([^"]*)">([^<]*)</button>',
+            row.group(1),
+        )
+        assert buttons == list(choices), (field, buttons)
+
+
+def test_layout_round_trips_draft_route(logged_in_admin, app):
+    """A draft PUT carrying `layout_desktop: "right"` and `layout_phone:
+    "tabs"` stores both as sent, in FIELDS' key order (LLM-COP-89).
+    Planted defect this catches: a sanitizer that drops the key."""
+    payload = copy.deepcopy(SEED_BY_KIND["palvelut"])
+    payload["layout_desktop"] = "right"
+    payload["layout_phone"] = "tabs"
+
+    response = put_draft(logged_in_admin, app, "palvelut", payload)
+    assert response.status_code == 200
+
+    draft = json.loads(section_row(app, "palvelut")["draft"])
+    assert draft["layout_desktop"] == "right"
+    assert draft["layout_phone"] == "tabs"
+    assert list(draft) == list(FIELDS["palvelut"])
 
 
 def test_panel_draw_order_for_hero_matches_the_mockup(logged_in_admin):
