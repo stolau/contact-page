@@ -8,7 +8,7 @@ value's shape must match the declared structure. This enforces the brief's
 
 import pytest
 
-from app.fields import ANCHORS, FIELD_LABELS, FIELDS, NAV_LABELS
+from app.fields import ANCHORS, FIELD_LABELS, FIELDS, HIDEABLE, NAV_LABELS
 from app.seed import SEED_SECTIONS
 
 
@@ -147,6 +147,9 @@ NEW_FIELD_TAILS = {
         # not rewrite every stored hero payload.
         "color_main",
         "color_accent",
+        # LLM-COP-83: the switched-off elements list, appended last on every
+        # kind of this table for the reason every tail in it is appended.
+        "hidden",
     ],
     "tietoa": [
         "nostolause",
@@ -163,6 +166,7 @@ NEW_FIELD_TAILS = {
         "image",
         "image_alt",
         "image_shape",
+        "hidden",  # LLM-COP-83, see hero
     ],
     "palvelut": [
         "services",
@@ -178,6 +182,7 @@ NEW_FIELD_TAILS = {
         "image",
         "image_alt",
         "image_shape",
+        "hidden",  # LLM-COP-83, see hero
     ],
     "vastaanottoajat": [
         "days",
@@ -193,6 +198,7 @@ NEW_FIELD_TAILS = {
         "image",
         "image_alt",
         "image_shape",
+        "hidden",  # LLM-COP-83, see hero
     ],
     "yhteydenotto": [
         "name_label",
@@ -215,6 +221,7 @@ NEW_FIELD_TAILS = {
         # LLM-COP-69's contact-form switch, appended after the notice pair
         # for the same reason.
         "form_off",
+        "hidden",  # LLM-COP-83, see hero
     ],
     "sijainti": [
         "address",
@@ -229,6 +236,7 @@ NEW_FIELD_TAILS = {
         "image",
         "image_alt",
         "image_shape",
+        "hidden",  # LLM-COP-83, see hero
     ],
 }
 
@@ -280,6 +288,52 @@ def test_every_new_key_is_a_labelled_plain_field(kind, name):
     owner has no way to set and a migration has to backfill anyway."""
     assert FIELDS[kind][name] == {"type": "plain"}
     assert FIELD_LABELS[kind][name]
+
+
+# What HIDEABLE must never name (LLM-COP-83): the pictures, their alt text
+# and crop (the owner's answer: a picture is removed by clearing it), the
+# site-wide chrome parked on the hero, the flags, and `hidden` itself. Written
+# out rather than derived, the NEW_FIELD_TAILS rule.
+NOT_HIDEABLE = {
+    "portrait",
+    "portrait_alt",
+    "background",
+    "background_alt",
+    "image",
+    "image_alt",
+    "image_shape",
+    "brand",
+    "page_title",
+    "footer",
+    "style",
+    "color_main",
+    "color_accent",
+    "notice_on",
+    "form_off",
+    "hidden",
+}
+
+
+def test_hideable_names_are_fields():
+    """Every switchable name is a key of its own kind, except hero's
+    header_contact (the header button, which has no field), none is a
+    picture, alt text or chrome key, no name repeats, and every kind ends in
+    `hidden`, a list of plain strings with no label. Planted defect this
+    catches: `portrait` added to HIDEABLE["hero"]."""
+    assert list(HIDEABLE) == list(FIELDS)
+    for kind, names in HIDEABLE.items():
+        assert names, kind
+        assert len(set(names)) == len(names), kind
+        for name in names:
+            if (kind, name) == ("hero", "header_contact"):
+                continue
+            assert name in FIELDS[kind], (kind, name)
+        assert not set(names) & NOT_HIDEABLE, kind
+        assert list(FIELDS[kind])[-1] == "hidden", kind
+        assert FIELDS[kind]["hidden"] == {"type": "list", "item": "plain"}, kind
+        assert "hidden" not in FIELD_LABELS[kind], kind
+    assert "header_contact" in HIDEABLE["hero"]
+    assert "header_contact" not in FIELDS["hero"]
 
 
 def test_nav_label_map():

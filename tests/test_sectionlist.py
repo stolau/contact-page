@@ -974,6 +974,9 @@ def test_a_section_reaches_the_public_page_once_it_has_real_content(
     # page once it has content, not about a picture: "" is what the seed
     # writes and what the migration backfills, and app/shapes.py resolves the
     # empty shape to the circle.
+    #
+    # LLM-COP-83 appended `hidden` to every kind: [] here, nothing switched
+    # off, by the same rule.
     assert logged_in_admin.put(
         f"/api/sections/{section_id}/draft",
         json={
@@ -982,6 +985,7 @@ def test_a_section_reaches_the_public_page_once_it_has_real_content(
             "image": "",
             "image_alt": "",
             "image_shape": "",
+            "hidden": [],
         },
         headers=JSON_ACCEPT,
     ).status_code == 200

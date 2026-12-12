@@ -5,6 +5,9 @@ import json
 import re
 import sqlite3
 
+import pytest
+
+from app import create_app
 from app import db as database
 from app.fields import FIELDS
 from app.sanitize import validate_payload
@@ -660,7 +663,10 @@ def test_migration_7_backfills_style_without_flipping_any_badge(tmp_path):
     # Named as the WHOLE tail rather than by index, so the claim survives the
     # fifth link without an index chase: style is still there, portrait_alt
     # is still there, and nothing was inserted between any of them.
-    assert list(draft)[-6:] == [
+    #
+    # LLM-COP-83's migration 17 appends `hidden` to every kind, after this
+    # tail; it is set aside here so this fence stays about migrations 7-11.
+    assert [key for key in draft if key != "hidden"][-6:] == [
         "style",
         "portrait_alt",
         "background",
@@ -1350,7 +1356,9 @@ def test_migration_11_backfills_previous_published(tmp_path):
         payload = json.loads(row[column])
         assert payload["color_main"] == "", column
         assert payload["color_accent"] == "", column
-        assert list(payload)[-2:] == ["color_main", "color_accent"], column
+        # Migration 17's `hidden` (LLM-COP-83) comes after; set aside.
+        eleven_era = [key for key in payload if key != "hidden"]
+        assert eleven_era[-2:] == ["color_main", "color_accent"], column
 
     # The other two columns moved together, so no badge moved with them.
     assert row["draft"] == row["published"]
@@ -1382,7 +1390,10 @@ def test_migration_11_leaves_a_colour_the_owner_already_chose(tmp_path):
     )
     before = tuple(_hero_row(c))
 
-    database.migrate(c)
+    # _migration_11 directly rather than migrate(): since LLM-COP-83 the
+    # ladder goes on to migration 17, which appends `hidden` to the hero and
+    # so moves these bytes for a reason that is not migration 11's.
+    database._migration_11(c)
 
     assert tuple(_hero_row(c)) == before
     row = _hero_row(c)
@@ -1570,8 +1581,11 @@ def test_migration_12_backfills_previous_published(tmp_path):
         assert payload["notice_text"] == "", column
         assert payload["notice_on"] == "", column
         # Migration 12's own pair, so the keys a later migration appends
-        # after it (migration 16's form_off) do not move this fence.
-        twelve_era = [key for key in payload if key != "form_off"]
+        # after it (migration 16's form_off, migration 17's hidden) do not
+        # move this fence.
+        twelve_era = [
+            key for key in payload if key not in ("form_off", "hidden")
+        ]
         assert twelve_era[-2:] == ["notice_text", "notice_on"], column
         # ...and the rename reached all three too. previous_published is the
         # column that matters here: a restore copies it into draft verbatim,
@@ -2005,7 +2019,7 @@ def test_migration_15_writes_no_section_payload(tmp_path):
     c.close()
 
 
-def test_the_migration_head_is_sixteen(tmp_path):
+def test_the_migration_head_is_seventeen(tmp_path):
     """The head, named literally here and in one other place.
 
     Every other version assertion in this file is written as
@@ -2018,12 +2032,12 @@ def test_the_migration_head_is_sixteen(tmp_path):
     It is not quite alone, and LLM-COP-38 corrected this line rather than
     carrying its inaccuracy forward: the second literal head is
     tests/test_prechange_upgrade.py's frozen-v6 upgrade test, which asserts
-    `version == len(database.MIGRATIONS) == 16`. Both move together, and a
+    `version == len(database.MIGRATIONS) == 17`. Both move together, and a
     re-grep for the number is what proves there is no third.
 
     It did that job for LLM-COP-30, again for USR-COP-4, again for
-    LLM-COP-39, again for LLM-COP-28, again for LLM-COP-38 and again for
-    LLM-COP-69, each of which
+    LLM-COP-39, again for LLM-COP-28, again for LLM-COP-38, again for
+    LLM-COP-69 and again for LLM-COP-83, each of which
     found it red and moved it here rather than silencing it. Rename it with
     the number, so the test's name keeps stating the head instead of a head
     it used to have.
@@ -2041,7 +2055,7 @@ def test_the_migration_head_is_sixteen(tmp_path):
     both landed, neither number moved, and the reserved no-op that had been
     holding slot 12 was deleted rather than renumbered.
     """
-    assert len(database.MIGRATIONS) == 16
+    assert len(database.MIGRATIONS) == 17
     assert database.MIGRATIONS[8] is database._migration_9
     assert database.MIGRATIONS[9] is database._migration_10
     assert database.MIGRATIONS[10] is database._migration_11
@@ -2057,11 +2071,13 @@ def test_the_migration_head_is_sixteen(tmp_path):
     assert database.MIGRATIONS[14] is database._migration_15
     # LLM-COP-69's contact-form switch, yhteydenotto.form_off.
     assert database.MIGRATIONS[15] is database._migration_16
+    # LLM-COP-83's switched-off elements list, `hidden`, on every kind.
+    assert database.MIGRATIONS[16] is database._migration_17
 
     c = database.connect(str(tmp_path / "head.sqlite3"))
     database.migrate(c)
     (version,) = c.execute("PRAGMA user_version").fetchone()
-    assert version == 16
+    assert version == 17
     c.close()
 
 
@@ -2120,7 +2136,9 @@ def test_migration_16_backfills_form_off(tmp_path):
     for column in ("draft", "published", "previous_published"):
         payload = json.loads(row[column])
         assert payload["form_off"] == "", column
-        assert list(payload)[-1] == "form_off", column
+        # Migration 17's `hidden` (LLM-COP-83) comes after; set aside.
+        sixteen_era = [key for key in payload if key != "hidden"]
+        assert sixteen_era[-1] == "form_off", column
         assert list(payload) == list(FIELDS["yhteydenotto"]), column
         assert validate_payload("yhteydenotto", payload)[1] == {}, column
     previous = json.loads(row["previous_published"])
@@ -2144,4 +2162,115 @@ def test_migration_16_leaves_a_row_that_already_holds_the_key_untouched(
 
     assert tuple(_yhteydenotto_row(c)) == before
     assert json.loads(_yhteydenotto_row(c)["published"])["form_off"] == "off"
+    c.close()
+
+
+# --- migration 17: the switched-off elements list (LLM-COP-83) --------------
+
+
+def _v16_store(path, style):
+    """A database at exactly version 16 holding the seeded site as a
+    version-16 install held it: every payload without `hidden`, draft ==
+    published, hero.style set to STYLE. The slice and the PRAGMA are
+    literals, for the reason _v11_database states."""
+    c = database.connect(str(path))
+    for migration in database.MIGRATIONS[:16]:
+        migration(c)
+    c.execute("PRAGMA user_version = 16")
+    for position, (kind, seeded) in enumerate(SEED_SECTIONS):
+        payload = {key: value for key, value in seeded.items() if key != "hidden"}
+        if kind == "hero":
+            payload["style"] = style
+        text = json.dumps(payload, ensure_ascii=False)
+        c.execute(
+            "INSERT INTO sections (kind, position, state, draft, published,"
+            " previous_published) VALUES (?, ?, 'published', ?, ?, ?)",
+            (kind, position, text, text, text),
+        )
+    c.commit()
+    return c
+
+
+def _sections_by_kind(c):
+    return {
+        row["kind"]: row
+        for row in c.execute(
+            "SELECT kind, state, draft, published, previous_published"
+            " FROM sections"
+        ).fetchall()
+    }
+
+
+@pytest.mark.parametrize("style", ["", "v2"])
+def test_migration_17_byte_identical_page(tmp_path, monkeypatch, style):
+    """A version-16 store gains `hidden` [] as the last key of every payload
+    in all three columns, serves `/` byte for byte as it did before the
+    upgrade on both skins, validates, keeps FIELDS' key order and moves no
+    badge. The "before" page is the same store served by today's app with
+    the ladder cut at 16, so the only difference between the two requests is
+    migration 17. Planted defect this catches: `hidden` declared mid-dict in
+    app/fields.py, which the appended key no longer matches."""
+    instance = tmp_path / "instance"
+    instance.mkdir()
+    c = _v16_store(instance / "site.sqlite3", style)
+    before = _sections_by_kind(c)
+    for kind, row in before.items():
+        assert "hidden" not in json.loads(row["draft"]), kind  # the premise
+    c.close()
+
+    with monkeypatch.context() as m:
+        m.setattr(database, "MIGRATIONS", database.MIGRATIONS[:16])
+        old = create_app(instance_path=str(instance)).test_client().get("/")
+    assert old.status_code == 200
+
+    app = create_app(instance_path=str(instance))
+    new = app.test_client().get("/")
+    assert new.status_code == 200
+    assert new.get_data() == old.get_data()
+    assert ("style-v2.css" in new.get_data(as_text=True)) == (style == "v2")
+
+    c = database.connect(app.config["DATABASE"])
+    (version,) = c.execute("PRAGMA user_version").fetchone()
+    assert version == len(database.MIGRATIONS)
+    after = _sections_by_kind(c)
+    c.close()
+    assert set(after) == set(FIELDS)
+    for kind, row in after.items():
+        for column in ("draft", "published", "previous_published"):
+            payload = json.loads(row[column])
+            assert payload["hidden"] == [], (kind, column)
+            assert list(payload) == list(FIELDS[kind]), (kind, column)
+            clean, errors = validate_payload(kind, payload)
+            assert errors == {}, (kind, column, errors)
+            assert json.dumps(clean, ensure_ascii=False) == row[column]
+        old_row = before[kind]
+        assert badge(row["state"], row["draft"], row["published"]) == badge(
+            old_row["state"], old_row["draft"], old_row["published"]
+        ), kind
+
+
+def test_migration_17_leaves_a_row_that_already_holds_the_key_untouched(
+    tmp_path,
+):
+    """setdefault, not assignment: a row that already switches an element
+    off keeps it, byte for byte, so an owner's choice survives a re-run."""
+    c = _v16_store(tmp_path / "v16.sqlite3", "")
+    row = c.execute(
+        "SELECT id, draft FROM sections WHERE kind = 'tietoa'"
+    ).fetchone()
+    payload = json.loads(row["draft"])
+    payload["hidden"] = ["nostolause"]
+    text = json.dumps(payload, ensure_ascii=False)
+    c.execute(
+        "UPDATE sections SET draft = ?, published = ?, previous_published = ?"
+        " WHERE id = ?",
+        (text, text, text, row["id"]),
+    )
+    c.commit()
+
+    database._migration_17(c)
+
+    after = _sections_by_kind(c)["tietoa"]
+    for column in ("draft", "published", "previous_published"):
+        assert after[column] == text, column
     c.close()
