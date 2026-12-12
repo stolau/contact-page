@@ -334,12 +334,31 @@ MIGRATED_12_YHTEYDENOTTO_WITH_AN_OWNERS_LABEL = (
 )
 
 
+# The four kinds LLM-COP-89's migration 18 grows, and the two keys it
+# appends to them after `hidden`.
+SPLIT_KINDS = ("tietoa", "palvelut", "vastaanottoajat", "sijainti")
+LAYOUT_KEYS = ["layout_desktop", "layout_phone"]
+
+
+def before_18(kind):
+    """The keys a kind holds before LLM-COP-89's migration 18: the declared
+    schema minus the two layout keys on the four split kinds, the whole
+    schema on hero and yhteydenotto. The trim is asserted, not assumed."""
+    declared = list(FIELDS[kind])
+    if kind not in SPLIT_KINDS:
+        assert not set(LAYOUT_KEYS) & set(declared), kind
+        return declared
+    assert declared[-2:] == LAYOUT_KEYS, kind
+    return declared[:-2]
+
+
 def before_17(kind):
     """The keys a kind holds before LLM-COP-83's migration 17: the declared
-    schema minus `hidden`, which that migration appends to every kind. The
-    trim is asserted, not assumed, the idiom every trimmed tail here uses,
-    so a schema that moved `hidden` off the end fails instead of agreeing."""
-    declared = list(FIELDS[kind])
+    schema minus `hidden`, which that migration appends to every kind (and
+    minus migration 18's layout keys after it, through before_18). The trim
+    is asserted, not assumed, the idiom every trimmed tail here uses, so a
+    schema that moved `hidden` off the end fails instead of agreeing."""
+    declared = before_18(kind)
     assert declared[-1] == "hidden", kind
     return declared[:-1]
 
@@ -373,6 +392,14 @@ MIGRATED_16_YHTEYDENOTTO = MIGRATED_12_YHTEYDENOTTO[:-1] + ', "form_off": ""}'
 MIGRATION_17_SUFFIX = ', "hidden": []}'
 MIGRATED_17_HERO_DRAFT = MIGRATED_11_HERO_DRAFT[:-1] + MIGRATION_17_SUFFIX
 MIGRATED_17_YHTEYDENOTTO = MIGRATED_16_YHTEYDENOTTO[:-1] + MIGRATION_17_SUFFIX
+
+
+# --- LLM-COP-89's migration 18: the split layout keys -----------------------
+#
+# Both layout keys "" appended before the closing brace of every payload of
+# the four split kinds; hero and yhteydenotto are not touched, so their last
+# splice stays migration 17's.
+MIGRATION_18_SUFFIX = ', "layout_desktop": "", "layout_phone": ""}'
 
 
 # --- LLM-COP-28's migration 14: every editorial band gets its own picture ---
@@ -715,7 +742,7 @@ def test_the_frozen_v6_install_upgrades_with_every_badge_unchanged(tmp_path):
     database.migrate(conn)
 
     (version,) = conn.execute("PRAGMA user_version").fetchone()
-    assert version == len(database.MIGRATIONS) == 17
+    assert version == len(database.MIGRATIONS) == 18
     stored = rows_by_kind(conn)
     for kind, row in stored.items():
         assert badge(row["state"], row["draft"], row["published"]) == (
@@ -770,6 +797,12 @@ def test_the_frozen_v6_install_upgrades_with_every_badge_unchanged(tmp_path):
     # kind, the hidden sijainti row included, gained an empty `hidden`.
     for kind, row in stored.items():
         assert json.loads(row["draft"])["hidden"] == [], kind
+    # And once more for LLM-COP-89's migration 18, the newest link: the four
+    # split kinds, the hidden sijainti row included, gained both layout keys.
+    for kind in SPLIT_KINDS:
+        payload = json.loads(stored[kind]["draft"])
+        assert payload["layout_desktop"] == "", kind
+        assert payload["layout_phone"] == "", kind
     conn.close()
 
 
@@ -2111,6 +2144,46 @@ def test_migration_17_appends_hidden_to_every_frozen_row_byte_for_byte(
                 assert row[column] is None, (kind, column)
                 continue
             assert row[column] == old[:-1] + MIGRATION_17_SUFFIX, (kind, column)
+        assert badge(row["state"], row["draft"], row["published"]) == (
+            FROZEN_BADGES[kind]
+        ), kind
+    conn.close()
+
+
+def test_migration_18_appends_layout_keys_to_the_split_rows_byte_for_byte(
+    tmp_path,
+):
+    """LLM-COP-89's migration over the real stored text, migrations 15 to 17
+    called directly first so _migration_18 is the last thing that touches
+    the store.
+
+    Every non-NULL column of the four split kinds must be its own
+    pre-migration text with `, "layout_desktop": "", "layout_phone": ""`
+    before the closing brace — a pure string transform, so a serialiser
+    change shows up as a diff. hero and yhteydenotto stay byte for byte at
+    their migration-17 splices, a NULL previous_published stays NULL, and
+    every badge is still FROZEN_BADGES'.
+    """
+    conn = upgraded_to_14(tmp_path / "eighteen.sqlite3")
+    database._migration_15(conn)
+    database._migration_16(conn)
+    database._migration_17(conn)
+    before = rows_by_kind(conn)
+    # The precondition: the two chains are where migration 17 left them.
+    assert before["yhteydenotto"]["draft"] == MIGRATED_17_YHTEYDENOTTO
+    assert before["hero"]["draft"] == MIGRATED_17_HERO_DRAFT
+
+    database._migration_18(conn)
+
+    stored = rows_by_kind(conn)
+    assert set(stored) == set(FIELDS)
+    for kind, row in stored.items():
+        for column in ("draft", "published", "previous_published"):
+            old = before[kind][column]
+            if old is None or kind not in SPLIT_KINDS:
+                assert row[column] == old, (kind, column)
+                continue
+            assert row[column] == old[:-1] + MIGRATION_18_SUFFIX, (kind, column)
         assert badge(row["state"], row["draft"], row["published"]) == (
             FROZEN_BADGES[kind]
         ), kind

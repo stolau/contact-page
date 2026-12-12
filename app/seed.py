@@ -140,6 +140,11 @@ SEED_SECTIONS = [
             "image_alt": "",
             "image_shape": "",
             "hidden": [],
+            # The split layout (LLM-COP-89): "" on both, today's alternation
+            # on PC and today's stack on a phone (app/layouts.py). "" for the
+            # reason image_shape is "" above: blank_payload equality.
+            "layout_desktop": "",
+            "layout_phone": "",
         },
     ),
     (
@@ -160,6 +165,8 @@ SEED_SECTIONS = [
             "image_alt": "",
             "image_shape": "",
             "hidden": [],
+            "layout_desktop": "",
+            "layout_phone": "",
         },
     ),
     (
@@ -179,6 +186,8 @@ SEED_SECTIONS = [
             "image_alt": "",
             "image_shape": "",
             "hidden": [],
+            "layout_desktop": "",
+            "layout_phone": "",
         },
     ),
     (
@@ -230,6 +239,8 @@ SEED_SECTIONS = [
             "image_alt": "",
             "image_shape": "",
             "hidden": [],
+            "layout_desktop": "",
+            "layout_phone": "",
         },
     ),
 ]

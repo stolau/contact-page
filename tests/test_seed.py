@@ -263,11 +263,14 @@ def test_every_editorial_band_seeds_its_picture_empty(conn):
         # DECLARATION and this one pins what was actually written to the
         # store: a seed that carried them in another order would rewrite the
         # row and flip the badge on the owner's first save.
-        assert list(json.loads(published))[-4:] == [
+        # LLM-COP-83's `hidden` and LLM-COP-89's two layout keys follow.
+        assert list(json.loads(published))[-6:] == [
             "image",
             "image_alt",
             "image_shape",
             "hidden",
+            "layout_desktop",
+            "layout_phone",
         ], kind
 
 
@@ -314,10 +317,11 @@ def test_the_seed_leaves_the_contact_form_on(conn):
 
 
 def test_the_seed_switches_no_element_off(conn):
-    """LLM-COP-83: every kind is seeded with `hidden` [] as its last key, in
-    both columns, so a fresh site draws every element it drew before the
-    switch existed. Planted defect this catches: a seed that names an
-    element, which takes it off a fresh page."""
+    """LLM-COP-83: every kind is seeded with `hidden` [], in both columns, so
+    a fresh site draws every element it drew before the switch existed. It
+    is the last key, or followed only by LLM-COP-89's two layout keys, both
+    "" (today's look), on the four split kinds. Planted defect this catches:
+    a seed that names an element, which takes it off a fresh page."""
     seed_if_empty(conn)
     rows = conn.execute("SELECT kind, published, draft FROM sections").fetchall()
     assert len(rows) == 6
@@ -325,4 +329,13 @@ def test_the_seed_switches_no_element_off(conn):
         for column, text in (("published", published), ("draft", draft)):
             payload = json.loads(text)
             assert payload["hidden"] == [], (kind, column)
-            assert list(payload)[-1] == "hidden", (kind, column)
+            if kind in ("tietoa", "palvelut", "vastaanottoajat", "sijainti"):
+                assert list(payload)[-3:] == [
+                    "hidden",
+                    "layout_desktop",
+                    "layout_phone",
+                ], (kind, column)
+                assert payload["layout_desktop"] == "", (kind, column)
+                assert payload["layout_phone"] == "", (kind, column)
+            else:
+                assert list(payload)[-1] == "hidden", (kind, column)
