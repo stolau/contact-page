@@ -1079,8 +1079,9 @@ def test_the_surface_elimination_is_still_exhaustive(filename, surfaces, skin):
       on navy, a tab list on --v2-card and an unselected tab of `none`).
 
     THE FOUR-WAY RECONCILIATION with the eleven entries that list used to
-    carry, 11 − 3 + 1 == 9 (ten since LLM-COP-84's selected tab), recorded because a reader who counts will
-    otherwise find three of them missing and one they never saw:
+    carry, 11 − 3 + 1 == 9 (ten since LLM-COP-84's selected tab),
+    recorded because a reader who counts will otherwise find three of them
+    missing and one they never saw:
 
     * `.portrait.has-image` and the phone-breakpoint `.v2-contact-band` are
       `background: none` and go at step 1;

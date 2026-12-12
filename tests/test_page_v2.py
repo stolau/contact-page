@@ -1484,8 +1484,9 @@ def test_automatic_layout_is_byte_identical(app):
     And nothing of the phone switch reaches a page that did not ask for it:
     no tablist, no tabpanel, no Leveä class, no script.
 
-    Planted defect this catches: "" mapped to `left` in the dispatch loop
-    (palvelut would render left on "" and right when stored)."""
+    Planted defects this catches: "" mapped to `left` in the dispatch loop
+    (palvelut would render left on "" and right when stored); the label's
+    switch-only id written on every prose band."""
     give_pictures(app, "tietoa", "palvelut", "sijainti")
     for switches_off in (False, True):
         if switches_off:
@@ -1501,7 +1502,7 @@ def test_automatic_layout_is_byte_identical(app):
         assert classes["palvelut"] == "v2-band-media-right"
         assert classes["sijainti"] == "v2-band-media-left"
         for marker in ('role="tablist"', 'role="tabpanel"', "v2-band-wide",
-                       "halves.js"):
+                       "halves.js", '-label"'):
             assert marker not in automatic, (switches_off, marker)
 
         set_layout(app, "tietoa", desktop="left")
@@ -1651,7 +1652,8 @@ def test_phone_switch_is_named_by_the_band(app, kind, case):
     and neither attribute is written.
 
     Planted defects this catches: aria-labelledby dropped from the list;
-    aria-label dropped for a switched-off label."""
+    aria-label dropped for a switched-off label; aria-label written for an
+    empty label too (`{% elif label %}` loosened to `{% else %}`)."""
     give_pictures(app, kind)
     set_layout(app, kind, phone="tabs")
     if case == "label-off":
