@@ -27,6 +27,7 @@ says.
 
 import json
 import re
+from html import parser as html_parser
 
 import pytest
 from flask import render_template
@@ -1394,3 +1395,260 @@ def test_header_button_switch_and_form_off(app, form_off, header_hidden, drawn):
 
 def test_hero_contact_hidden_alone_keeps_header_and_dialog(app):
     assert_hero_button_alone(app, V2_TEMPLATE)
+
+
+# --- LLM-COP-84: a split band's PC and phone layout ------------------------
+#
+# The four split kinds store layout_desktop and layout_phone (LLM-COP-89's
+# keys, resolved by its layout_desktop / layout_phone filters). On PC a
+# stored side overrides the positional alternation for that band alone and
+# `full` is Leveä; on a phone `tabs` adds a Teksti | Kuva switch over the
+# band's two existing halves. "" on both is today's page, byte for byte.
+
+SPLIT_KINDS = ("tietoa", "palvelut", "vastaanottoajat", "sijainti")
+PROSE_KINDS = ("palvelut", "vastaanottoajat", "sijainti")
+SIDE_CLASS = {
+    "left": "v2-band-media-left",
+    "right": "v2-band-media-right",
+    "full": "v2-band-wide",
+}
+
+
+def set_layout(app, kind, desktop=None, phone=None):
+    """Store one band's layout in both columns, as the panel's rows would."""
+    def edit(payload):
+        if desktop is not None:
+            payload["layout_desktop"] = desktop
+        if phone is not None:
+            payload["layout_phone"] = phone
+    edit_published_payload(app, kind, edit)
+
+
+def give_pictures(app, *kinds):
+    for kind in kinds:
+        edit_published_payload(
+            app, kind, lambda p, k=kind: p.update(image=SECTION_DIGESTS[k])
+        )
+
+
+def copy_names(kind):
+    """The switchable elements of KIND's copy half: every HIDEABLE name but
+    the label, which sits outside both halves."""
+    return [name for name in HIDEABLE[kind] if name != "section_label"]
+
+
+class _Tree(html_parser.HTMLParser):
+    """The open elements above every tag, for "is X inside Y" questions.
+
+    Each start tag is recorded with the attributes of every element still
+    open around it, so an assertion can ask which panel, if any, a bound
+    element sits in. Void elements are never pushed."""
+
+    VOID = {"img", "br", "hr", "input", "meta", "link", "source", "wbr"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.stack = []
+        self.tags = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        self.tags.append((tag, attrs, [dict(a) for _t, a in self.stack]))
+        if tag not in self.VOID:
+            self.stack.append((tag, attrs))
+
+    def handle_endtag(self, tag):
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index][0] == tag:
+                del self.stack[index:]
+                break
+
+
+def parse(markup):
+    tree = _Tree()
+    tree.feed(markup)
+    return tree.tags
+
+
+def test_automatic_layout_is_byte_identical(app):
+    """Automaattinen and Allekkain add no byte (LLM-COP-84).
+
+    "" is what the seed and _migration_18 store, so it has to draw the page
+    the install drew before the choice existed. Asked as an equality the
+    template cannot satisfy by accident: three bands with pictures render
+    left, right, left on "", and storing exactly those three sides
+    explicitly must render the SAME document — so "" is the alternation and
+    nothing more. Then again with LLM-COP-80's switches off, where the copy
+    columns are already conditional.
+
+    And nothing of the phone switch reaches a page that did not ask for it:
+    no tablist, no tabpanel, no Leveä class, no script.
+
+    Planted defect this catches: "" mapped to `left` in the dispatch loop
+    (palvelut would render left on "" and right when stored)."""
+    give_pictures(app, "tietoa", "palvelut", "sijainti")
+    for switches_off in (False, True):
+        if switches_off:
+            hide(app, "tietoa", "facts")
+            hide(app, "palvelut", "more_label")
+            hide(app, "sijainti", "section_label")
+        for kind in SPLIT_KINDS:
+            set_layout(app, kind, desktop="", phone="")
+        automatic = render_public(app, V2_TEMPLATE)
+
+        classes = band_classes(automatic)
+        assert classes["tietoa"] == "v2-band-media-left"
+        assert classes["palvelut"] == "v2-band-media-right"
+        assert classes["sijainti"] == "v2-band-media-left"
+        for marker in ('role="tablist"', 'role="tabpanel"', "v2-band-wide",
+                       "halves.js"):
+            assert marker not in automatic, (switches_off, marker)
+
+        set_layout(app, "tietoa", desktop="left")
+        set_layout(app, "palvelut", desktop="right")
+        set_layout(app, "sijainti", desktop="left")
+        explicit = render_public(app, V2_TEMPLATE)
+        assert explicit == automatic, switches_off
+
+
+@pytest.mark.parametrize("side", ["left", "right", "full"])
+@pytest.mark.parametrize("kind", SPLIT_KINDS)
+def test_stored_side_overrides_alternation(app, kind, side):
+    """Each split kind with a picture, stored left, right and full, draws
+    that layout whatever its position says. The band is the only one with
+    a picture besides tietoa (which always draws its slot), so its
+    positional side is fixed and known — left for tietoa, right for the
+    others — and a stored value equal to it would prove nothing, which is
+    why all three values are asked of every kind.
+
+    Planted defect this catches: the loop ignoring the stored value for the
+    first media band (tietoa's `right` and `full` stay left)."""
+    give_pictures(app, kind)
+    set_layout(app, kind, desktop=side)
+    html = render_public(app, V2_TEMPLATE)
+    assert band_classes(html)[kind] == SIDE_CLASS[side]
+
+
+def test_alternation_counter_unchanged_by_override(app):
+    """A band forced to one side leaves every Automaattinen band where it
+    was: the override is for that band alone and never moves the counter,
+    so reordering keeps working for the rest.
+
+    Planted defect this catches: the override written back into the
+    counter, which would put palvelut on the left after a forced-right
+    tietoa."""
+    give_pictures(app, "tietoa", "palvelut", "sijainti")
+    set_layout(app, "tietoa", desktop="right")
+    classes = band_classes(render_public(app, V2_TEMPLATE))
+    assert classes["tietoa"] == "v2-band-media-right"
+    assert classes["palvelut"] == "v2-band-media-right"
+    assert classes["sijainti"] == "v2-band-media-left"
+
+
+@pytest.mark.parametrize(
+    "desktop, phone",
+    [("left", ""), ("right", ""), ("full", ""), ("", "tabs")],
+)
+@pytest.mark.parametrize("kind", PROSE_KINDS)
+def test_empty_half_falls_back_without_a_picture(app, kind, desktop, phone):
+    """A prose band with no picture has one half: it renders exactly the
+    bytes Automaattinen and Allekkain render, whatever is stored — no side,
+    no Leveä, no switch with nothing to switch to.
+
+    Planted defect this catches: the tablist emitted when layout_phone is
+    tabs regardless of content."""
+    baseline = render_public(app, V2_TEMPLATE)
+    set_layout(app, kind, desktop=desktop, phone=phone)
+    assert render_public(app, V2_TEMPLATE) == baseline
+
+
+@pytest.mark.parametrize("kind", SPLIT_KINDS)
+def test_empty_half_falls_back_with_the_copy_switched_off(app, kind):
+    """Every element of a band's copy switched off, its label still on:
+    the copy half is not drawn (LLM-COP-80), so with tabs stored there is
+    no tablist and no panel — the label alone is not a half.
+
+    Planted defect this catches: the copy test reading section_label as
+    copy, which would draw a switch over a picture and nothing."""
+    give_pictures(app, kind)
+    set_layout(app, kind, phone="tabs")
+    hide(app, kind, *copy_names(kind))
+    band = band_markup(render_public(app, V2_TEMPLATE), kind)
+    assert 'data-field="section_label"' in band
+    assert "v2-band-copy" not in band
+    assert 'role="tablist"' not in band
+    assert 'role="tabpanel"' not in band
+
+
+@pytest.mark.parametrize("kind", SPLIT_KINDS)
+def test_phone_switch_markup(app, kind):
+    """Välilehdet stored on a band with both halves: the band carries a
+    WAI-ARIA tab list, served `hidden` for halves.js to reveal, with Teksti
+    then Kuva, each tab naming a panel by aria-controls — and those panels
+    are the band's own .v2-band-copy and .v2-band-media, labelled back by
+    their tabs.
+
+    The halves are not wrapped, so every bound element the copy draws is
+    inside the Teksti panel, and the section label is in neither: it names
+    the band whichever half shows. An element switched off stays absent
+    (LLM-COP-80); tabs do not bring it back. The script is loaded because
+    a band asked for it.
+
+    Planted defect this catches: the label moved into the copy panel."""
+    give_pictures(app, kind)
+    set_layout(app, kind, phone="tabs")
+    names = copy_names(kind)
+    off = names[0] if len(names) > 1 else None
+    if off:
+        hide(app, kind, off)
+    html = render_public(app, V2_TEMPLATE)
+    band = band_markup(html, kind)
+    tags = parse(band)
+    anchor = ANCHORS[kind]
+
+    lists = [(t, a) for t, a, _up in tags if a.get("role") == "tablist"]
+    assert len(lists) == 1, lists
+    assert "hidden" in lists[0][1]
+
+    tabs = [a for _t, a, _up in tags if a.get("role") == "tab"]
+    assert [a["id"] for a in tabs] == [f"{anchor}-teksti-tab", f"{anchor}-kuva-tab"]
+    assert [a["aria-selected"] for a in tabs] == ["true", "false"]
+    labels = re.findall(r'role="tab"[^>]*>([^<]*)<', band)
+    assert labels == ["Teksti", "Kuva"]
+
+    panels = {a["id"]: a for _t, a, _up in tags if a.get("role") == "tabpanel"}
+    assert set(panels) == {a["aria-controls"] for a in tabs}
+    assert panels[f"{anchor}-teksti"]["class"] == "v2-band-copy"
+    assert panels[f"{anchor}-kuva"]["class"] == "v2-band-media"
+    for tab in tabs:
+        assert panels[tab["aria-controls"]]["aria-labelledby"] == tab["id"]
+
+    bound = [(a["data-field"], up) for _t, a, up in tags if "data-field" in a]
+    assert bound, "the band drew no bound element"
+    for name, up in bound:
+        inside = [u.get("id") for u in up if u.get("role") == "tabpanel"]
+        if name == "section_label":
+            assert inside == [], "the label is inside a panel"
+        else:
+            assert inside == [f"{anchor}-teksti"], (name, inside)
+    if off:
+        assert f'data-field="{off}"' not in band
+
+    assert "/static/halves.js" in html
+
+
+def test_layout_keys_not_on_hero_or_contact(app):
+    """hero and yhteydenotto are not split bands: whatever layout keys an
+    API client stores on them, their markup — and the page — is unchanged,
+    and no switch script is loaded for them.
+
+    Planted defect this catches: the layout filter applied in the hero
+    macro."""
+    baseline = render_public(app, V2_TEMPLATE)
+    for kind in ("hero", "yhteydenotto"):
+        edit_published_payload(
+            app,
+            kind,
+            lambda p: p.update(layout_desktop="full", layout_phone="tabs"),
+        )
+    assert render_public(app, V2_TEMPLATE) == baseline

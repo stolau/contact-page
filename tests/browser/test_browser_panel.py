@@ -1420,3 +1420,121 @@ def test_switch_writes_declaration_order(page, expect, live_app):
         page.clock.fast_forward("00:03")
     assert hero_draft(live_app)["hidden"] == []
     assert row_badges(page, live_app.base_url)[0] == "Julkaistu"
+
+
+# --- LLM-COP-84: the split band's two layout rows ---------------------------
+
+
+def choose_style(page, expect, style):
+    """Pick a style through the real Ulkoasu control and come back to
+    Sisältö, waiting on the hero's draft write."""
+    page.click('.panel-tab[data-tab="ulkoasu"]')
+    with page.expect_response("**/api/sections/*/draft"):
+        page.click(f'.tyyli-option[data-style="{style}"]')
+    page.click('.panel-tab[data-tab="sisalto"]')
+    expect(page.locator('.panel-body[data-panel="sisalto"]')).to_be_visible()
+
+
+def layout_option(page, field, value):
+    return page.locator(
+        f'.asettelu-row[data-field="{field}"] .asettelu-option[data-layout="{value}"]'
+    )
+
+
+def test_layout_buttons_write_draft(page, expect, live_app):
+    """The two rows, on Kuvallinen: absent on Aloitusosio, shown on Tietoa
+    with today's look marked, and a press is the write — into the OPEN
+    section's draft, at once — after which the preview's band moves.
+
+    The row on the hero is asserted hidden with the count beside it, the
+    reason the picture-row test gives: to_be_hidden passes for an element
+    that is not in the document at all.
+
+    Planted defect this catches: the press writing the hero's draft."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    choose_style(page, expect, "v2")
+
+    rows = page.locator(".asettelu-row")
+    expect(rows).to_have_count(2)
+    expect(rows.nth(0)).to_be_hidden()
+    expect(rows.nth(1)).to_be_hidden()
+
+    open_a_section_that_is_not_the_hero(page, expect)
+    expect(rows.nth(0)).to_be_visible()
+    expect(rows.nth(1)).to_be_visible()
+    assert computed(rows.nth(0), "display") == "flex"
+    expect(page.locator(".asettelu-note").nth(0)).to_be_hidden()
+    expect(layout_option(page, "layout_desktop", "")).to_have_class(
+        re.compile(r"\bactive\b")
+    )
+    expect(layout_option(page, "layout_phone", "")).to_have_class(
+        re.compile(r"\bactive\b")
+    )
+
+    band = page.frame_locator(".preview").locator("#tietoa")
+    expect(band).to_have_class(re.compile(r"\bv2-band-media-left\b"))
+
+    with page.expect_response("**/api/sections/*/draft") as written:
+        layout_option(page, "layout_desktop", "right").click()
+    tietoa_id = next(
+        r["id"] for r in section_rows(live_app) if r["kind"] == "tietoa"
+    )
+    assert written.value.url.endswith(f"/api/sections/{tietoa_id}/draft")
+    expect(layout_option(page, "layout_desktop", "right")).to_have_class(
+        re.compile(r"\bactive\b")
+    )
+    assert section_draft(live_app, "tietoa")["layout_desktop"] == "right"
+    assert "layout_desktop" not in hero_draft(live_app)
+    expect(band).to_have_class(re.compile(r"\bv2-band-media-right\b"))
+
+    with page.expect_response("**/api/sections/*/draft"):
+        layout_option(page, "layout_phone", "tabs").click()
+    stored = section_draft(live_app, "tietoa")
+    assert stored["layout_phone"] == "tabs"
+    assert stored["layout_desktop"] == "right"
+    assert "layout_phone" not in hero_draft(live_app)
+
+
+def test_layout_rows_greyed_on_perus(page, expect, live_app):
+    """On Perus — the seed's "" resolves to it — both rows are drawn,
+    disabled, with "(vain Kuvallinen)" after their titles, and a press
+    writes nothing. Choosing Kuvallinen in the Ulkoasu tab makes them live
+    at once, from the hero's DRAFT, without a reload.
+
+    "Writes nothing" is read from the store after a later write has landed
+    — the Kuvallinen choice — so a stray layout PUT sent before it would
+    have landed too.
+
+    Planted defect this catches: the style read from `active_style`
+    rendered at load instead of the hero's draft."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    open_a_section_that_is_not_the_hero(page, expect)
+
+    options = page.locator(".asettelu-option")
+    expect(options).to_have_count(6)
+    for index in range(6):
+        expect(options.nth(index)).to_be_disabled()
+    notes = page.locator(".asettelu-note")
+    expect(notes.nth(0)).to_be_visible()
+    expect(notes.nth(1)).to_be_visible()
+    expect(page.locator(".asettelu-row").nth(0)).to_contain_text(
+        "Asettelu, tietokone (vain Kuvallinen)"
+    )
+
+    layout_option(page, "layout_desktop", "right").click(force=True)
+    layout_option(page, "layout_phone", "tabs").click(force=True)
+
+    choose_style(page, expect, "v2")
+    stored = section_draft(live_app, "tietoa")
+    assert stored["layout_desktop"] == ""
+    assert stored["layout_phone"] == ""
+
+    for index in range(6):
+        expect(options.nth(index)).to_be_enabled()
+    expect(notes.nth(0)).to_be_hidden()
+    expect(notes.nth(1)).to_be_hidden()
+    with page.expect_response("**/api/sections/*/draft"):
+        layout_option(page, "layout_desktop", "right").click()
+    assert section_draft(live_app, "tietoa")["layout_desktop"] == "right"

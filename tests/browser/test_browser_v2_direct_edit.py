@@ -43,7 +43,7 @@ from tests.browser.conftest import (
     png_bytes,
     set_hero_draft_style,
 )
-from tests.conftest import assert_absent_from_app
+from tests.conftest import assert_absent_from_app, edit_published_payload
 
 # Only page_v2.html emits this class — measured, eleven times there and
 # zero times in page.html — so it is what tells a served V2 apart from a
@@ -751,3 +751,70 @@ def test_a_renamed_section_label_reaches_the_public_v2_page(
     assert "NÄIN TYÖSKENTELEN" not in content
     assert "PALVELUT" not in content
     public.close()
+
+
+# --- LLM-COP-84: both halves of a switched band stay editable ---------------
+
+
+def test_direct_edit_binds_every_field_in_both_halves(page, live_app, expect):
+    """Välilehdet on tietoa and on a palvelut that has a picture: the two
+    halves become role="tabpanel", and everything bound inside them is
+    still bound — contenteditable, and counted as its own change when typed
+    into. The switch moves a `hidden` attribute only, so on the PC width
+    both panels are laid out, and at 390 the Teksti panel, shown first,
+    holds every bound element of the copy.
+
+    The halves are the band's existing columns rather than new wrappers, so
+    a binding lost here would be the switch's markup displacing an element,
+    which is what this guards.
+
+    Planted defect this catches: the switch selecting Kuva first, which
+    leaves no bound element of the copy laid out at 390."""
+    set_hero_draft_style(live_app, "v2")
+    edit_published_payload(
+        live_app, "tietoa", lambda p: p.update(layout_phone="tabs")
+    )
+    edit_published_payload(
+        live_app,
+        "palvelut",
+        lambda p: p.update(image="e" * 64, layout_phone="tabs"),
+    )
+    page.goto(f"{live_app.base_url}/muokkaa/sivu")
+    assert page.locator(V2_STYLESHEET).count() == 1
+
+    in_panels = """() => Array.from(
+        document.querySelectorAll('[role="tabpanel"] [data-field]')
+    ).map(el => ({
+        sid: el.getAttribute('data-section'),
+        name: el.getAttribute('data-field'),
+        panel: el.closest('[role="tabpanel"]').id,
+        shown: el.getClientRects().length > 0,
+        editable: el.isContentEditable
+    }))"""
+    fields = page.evaluate(in_panels)
+    panels = {f["panel"] for f in fields}
+    assert panels == {"tietoa-teksti", "palvelut-teksti"}, panels
+    assert page.locator('[role="tabpanel"]').count() == 4
+
+    not_bound = [f for f in fields if not f["editable"] or not f["shown"]]
+    assert not_bound == [], not_bound
+    for index, field in enumerate(fields, start=1):
+        activate(page, field)
+        page.keyboard.type("x")
+        assert page.locator(".direct-changes-count").text_content() == str(
+            index
+        ), field
+
+    page.set_viewport_size({"width": 390, "height": 844})
+    # The switch answers the width change asynchronously; reading before it
+    # has would measure the PC layout a second time.
+    for band in ("tietoa", "palvelut"):
+        expect(page.locator(f"#{band} .v2-band-tabs")).not_to_have_attribute(
+            "hidden", ""
+        )
+    at_phone = page.evaluate(in_panels)
+    assert [(f["sid"], f["name"]) for f in at_phone] == [
+        (f["sid"], f["name"]) for f in fields
+    ]
+    hidden_away = [f for f in at_phone if not f["shown"] or not f["editable"]]
+    assert hidden_away == [], hidden_away

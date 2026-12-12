@@ -125,6 +125,30 @@
         {% endfor %}
       </div>
 
+      {# The split band's layout, one row for PC and one for the phone
+         (LLM-COP-84). layout_desktop and layout_phone are constrained
+         vocabularies like image_shape (app/layouts.py, LLM-COP-89), with no
+         FIELD_LABELS entry, so these rows are their only editors; the
+         choices come from app/edit.py, never from a literal here.
+
+         Shown by edit.js's refreshLayoutRows for the kinds that declare the
+         field, the Kuvan muoto row's rule. The layout applies on Kuvallinen
+         only (answer 2): on Perus both rows stay drawn, disabled, with
+         "(vain Kuvallinen)" after the title, and the stored choice is kept
+         for the day Kuvallinen is chosen. #}
+      <div class="asettelu-row" data-field="layout_desktop" hidden>
+        <span class="asettelu-text">Asettelu, tietokone<span class="asettelu-note" hidden> (vain Kuvallinen)</span></span>
+        {% for value, label in layouts_desktop %}
+        <button type="button" class="asettelu-option" data-layout="{{ value }}">{{ label }}</button>
+        {% endfor %}
+      </div>
+      <div class="asettelu-row" data-field="layout_phone" hidden>
+        <span class="asettelu-text">Asettelu, puhelin<span class="asettelu-note" hidden> (vain Kuvallinen)</span></span>
+        {% for value, label in layouts_phone %}
+        <button type="button" class="asettelu-option" data-layout="{{ value }}">{{ label }}</button>
+        {% endfor %}
+      </div>
+
       <form class="section-form"></form>
 
       {# The availability notice's toggle (USR-COP-4). yhteydenotto.notice_on
