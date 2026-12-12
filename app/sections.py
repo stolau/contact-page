@@ -78,8 +78,8 @@ def site_chrome(conn, column="published"):
 
     Read from the hero row by kind and *ignoring state*, so hiding the
     Aloitusosio does not blank the header and the tab title. A missing row or
-    missing keys give empty strings: a pre-migration or blank row must not
-    raise.
+    missing keys give empty strings (header_contact_shown: True, the button
+    shown): a pre-migration or blank row must not raise.
 
     Returned as flat scalars, never a dict. page.html is imported as a macro
     module by _section_row.html with a context that binds none of these, and
