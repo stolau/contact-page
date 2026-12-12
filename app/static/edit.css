@@ -390,29 +390,30 @@ body {
 }
 /* The show/hide switch (LLM-COP-80), at the right end of a row's label line
    as LLM-COP-82's accepted design draws it: a track with a knob, then the
-   word, Näkyy while shown and Piilossa while switched off. The checkbox is
-   the control, drawn as the track; section-form.js adds role="switch". */
+   word, Näkyy while shown and Piilossa while switched off. The control is a
+   role="switch" button (section-form.js); aria-checked draws the track. */
 .field-switch {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
   margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--ink);
   cursor: pointer;
 }
-.field-switch-input {
-  appearance: none;
+.field-switch-track {
   position: relative;
   width: 2rem;
   height: 1.1rem;
-  margin: 0;
   border-radius: 999px;
   background: var(--ink);
-  cursor: pointer;
 }
-.field-switch-input::after {
+.field-switch-track::after {
   content: "";
   position: absolute;
   top: 0.15rem;
@@ -422,9 +423,9 @@ body {
   border-radius: 50%;
   background: #fff;
 }
-.field-switch-input:not(:checked) { background: var(--line); }
-.field-switch-input:not(:checked)::after { left: 0.15rem; }
-.field-switch-input:focus-visible {
+.field-switch[aria-checked="false"] .field-switch-track { background: var(--line); }
+.field-switch[aria-checked="false"] .field-switch-track::after { left: 0.15rem; }
+.field-switch:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

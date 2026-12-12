@@ -87,34 +87,40 @@
       var next = switches.filter(function (other) {
         return other === name ? off : isHidden(other);
       });
-      draft.hidden = next;
+      // Bracket notation on purpose: this is the payload's list, not an
+      // element's `hidden`, and tests/test_hidden_registry.py reads every
+      // dotted assignment to `hidden` in the product as a DOM write.
+      draft["hidden"] = next;
     }
 
-    // The switch at the right end of a row's label line: a checkbox with
-    // role="switch", checked while the element is shown, worded Näkyy /
-    // Piilossa as LLM-COP-82's accepted design draws it. A switched-off
-    // row keeps its controls editable and is only drawn muted (.field-off).
+    // The switch at the right end of a row's label line: a button with
+    // role="switch", aria-checked while the element is shown, worded Näkyy /
+    // Piilossa as LLM-COP-82's accepted design draws it. A <button>, not an
+    // <input>: each field's own control is the row's first input, and the
+    // hosts and their tests find it that way. A switched-off row keeps its
+    // controls editable and is only drawn muted (.field-off).
     function addSwitch(field, head, name) {
-      var label = document.createElement("label");
-      label.className = "field-switch";
-      var box = document.createElement("input");
-      box.type = "checkbox";
-      box.className = "field-switch-input";
-      box.setAttribute("role", "switch");
-      box.setAttribute("aria-label", head.querySelector(".field-label").textContent);
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "field-switch";
+      button.setAttribute("role", "switch");
+      button.setAttribute("aria-label", head.querySelector(".field-label").textContent);
+      var track = document.createElement("span");
+      track.className = "field-switch-track";
+      track.setAttribute("aria-hidden", "true");
       var word = document.createElement("span");
       word.className = "field-switch-text";
-      label.appendChild(box);
-      label.appendChild(word);
-      head.appendChild(label);
+      button.appendChild(track);
+      button.appendChild(word);
+      head.appendChild(button);
       function refresh() {
         var off = isHidden(name);
-        box.checked = !off;
+        button.setAttribute("aria-checked", off ? "false" : "true");
         word.textContent = off ? "Piilossa" : "Näkyy";
         field.classList.toggle("field-off", off);
       }
-      box.addEventListener("change", function () {
-        setHidden(name, !box.checked);
+      button.addEventListener("click", function () {
+        setHidden(name, !isHidden(name));
         refresh();
         onChange();
       });

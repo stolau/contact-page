@@ -1368,14 +1368,14 @@ def test_switch_writes_declaration_order(page, expect, live_app):
 
     kicker = field_row(page, "Yläotsikko")
     services = field_row(page, "Painike 2")
-    expect(kicker.locator(".field-switch-input")).to_be_checked()
+    expect(kicker.locator(".field-switch")).to_have_attribute("aria-checked", "true")
     expect(kicker.locator(".field-switch")).to_have_text("Näkyy")
     original = kicker.locator("input[type=text]").input_value()
 
     services.locator(".field-switch").click()
     kicker.locator(".field-switch").click()
     expect(kicker.locator(".field-switch")).to_have_text("Piilossa")
-    expect(kicker.locator(".field-switch-input")).not_to_be_checked()
+    expect(kicker.locator(".field-switch")).to_have_attribute("aria-checked", "false")
     expect(kicker.locator("input[type=text]")).to_have_value(original)
     with page.expect_response("**/api/sections/*/draft"):
         page.clock.fast_forward("00:03")
