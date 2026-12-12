@@ -1073,12 +1073,13 @@ def test_the_surface_elimination_is_still_exhaustive(filename, surfaces, skin):
     * style.css — 22 background declarations, of which 11 surface, 4
       owner-role, 1 transparent and 5 none are dropped, leaving the ONE the
       V1 comment names: the login dialog's scrim, which carries no text.
-    * style-v2.css — 27 declarations, of which 6 surface, 4 owner-role, 1
-      transparent and 7 none are dropped, leaving the NINE the V2 comment
-      lists. (TEN since LLM-COP-84's selected phone tab, white on navy.)
+    * style-v2.css — 30 declarations, of which 7 surface, 4 owner-role, 1
+      transparent and 8 none are dropped, leaving the TEN the V2 comment
+      lists (re-measured for LLM-COP-84, whose switch added a selected tab
+      on navy, a tab list on --v2-card and an unselected tab of `none`).
 
     THE FOUR-WAY RECONCILIATION with the eleven entries that list used to
-    carry, 11 − 3 + 1 == 9, recorded because a reader who counts will
+    carry, 11 − 3 + 1 == 9 (ten since LLM-COP-84's selected tab), recorded because a reader who counts will
     otherwise find three of them missing and one they never saw:
 
     * `.portrait.has-image` and the phone-breakpoint `.v2-contact-band` are
