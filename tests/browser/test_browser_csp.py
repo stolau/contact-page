@@ -511,6 +511,38 @@ def test_the_gdpr_dialog_opens_and_closes_under_the_policy(
     capture.assert_silent(page)
 
 
+def test_the_phone_switch_runs_under_the_policy(capture, live_app, expect):
+    """app/static/halves.js (LLM-COP-84), the public page's first section
+    script, is loaded by src under script-src 'self' and binds its handlers
+    with addEventListener — so at a phone width the switch is revealed, a
+    tap selects Kuva and shows the picture, and the policy refuses nothing.
+
+    The behaviour is the evidence the script RAN, as every row here asserts
+    one: a refused script leaves the tablist `hidden` and the copy panel
+    drawn, and no violation event could say that on its own.
+
+    Planted defect this catches: an inline onclick handler on a tab, which
+    script-src refuses — the tap then does nothing and a violation lands."""
+    plant(live_app, "v2")
+    edit_published_payload(
+        live_app, "tietoa", lambda p: p.update(layout_phone="tabs")
+    )
+    page = capture.open("/")
+    assert_skin_and_colour(page, "v2")
+    page.set_viewport_size({"width": 390, "height": 844})
+
+    tablist = page.locator("#tietoa .v2-band-tabs")
+    expect(tablist).not_to_have_attribute("hidden", "")
+    page.click("#tietoa-kuva-tab")
+    expect(page.locator("#tietoa-kuva-tab")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(page.locator("#tietoa-teksti")).to_have_attribute("hidden", "")
+    expect(page.locator("#tietoa-kuva")).to_be_visible()
+
+    capture.assert_silent(page)
+
+
 # === 4 — the editor shell and its same-origin preview frame =================
 
 

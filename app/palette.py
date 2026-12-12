@@ -365,7 +365,7 @@ def ring_on(fills, grounds):
 V1_SURFACES = ("#faf7f2", "#ffffff")
 
 # V2: --v2-page, --v2-card and --v2-tint. The same elimination, run against
-# style-v2.css, leaves NINE non-token backgrounds rather than one, and every
+# style-v2.css, leaves TEN non-token backgrounds rather than one, and every
 # one of them is listed here because "no rust text sits on any of them" is a
 # claim about a set, and a set stated loosely is a set nobody can re-check:
 #
@@ -376,20 +376,23 @@ V1_SURFACES = ("#faf7f2", "#ffffff")
 #                            on --v2-card (:256)
 #   3. :240 .v2-hero-fade    the fade at the foot of the band — no text
 #   4. :281 .v2-hero-rule    a 1px gradient rule — no text
-#   5. :465 .portrait        #eceff1; its placeholder text is --v2-muted
+#   5.      .v2-band-tab[aria-selected="true"]  --v2-navy; the phone's
+#                            selected Teksti | Kuva tab (LLM-COP-84), its
+#                            label a frozen `color: #fff` on the same rule
+#   6. :465 .portrait        #eceff1; its placeholder text is --v2-muted
 #                            (:473)
-#   6. :541 .v2-contact-card --v2-navy; its one <a>, .gdpr-open, is
+#   7. :541 .v2-contact-card --v2-navy; its one <a>, .gdpr-open, is
 #                            overridden to #c3d5e3 at :608, and its result
 #                            and error lines to #eaf2f8 (:612) and #ffb4a2
 #                            (:613)
-#   7. :595 .v2-contact-form input/textarea  rgba(255,255,255,0.07); the
+#   8. :595 .v2-contact-form input/textarea  rgba(255,255,255,0.07); the
 #                            field text is #eaf2f8
-#   8. :645 .v2-footer       --v2-navy-deep; its link is #b8cbdb at :659
-#   9. :753 .dialog-backdrop the scrim — no text
+#   9. :645 .v2-footer       --v2-navy-deep; its link is #b8cbdb at :659
+#  10. :753 .dialog-backdrop the scrim — no text
 #
 # SUBTRACTED BY THE RECIPE, LISTED BECAUSE A READER WILL LOOK FOR THEM —
 # these three stood in the eleven-item list this replaces and are gone from
-# the nine because the recipe removes them, not because they vanished:
+# the ten because the recipe removes them, not because they vanished:
 #
 #   :388 .v2-band-media-left .v2-section-label::after   var(--v2-rust-edge),
 #        an owner role — and var(--v2-rust), also an owner role, on the day

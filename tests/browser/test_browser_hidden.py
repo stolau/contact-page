@@ -171,6 +171,13 @@ def open_screen(page, live_app, screen, skin):
         edit_published_payload(
             live_app, "hero", lambda payload: payload.update(style=skin)
         )
+        # The split band's phone switch (LLM-COP-84) is drawn, served
+        # `hidden`, only where a band asked for it, so the V2 cases ask on
+        # tietoa — the one band whose picture half is never empty. Without
+        # it the registry's halves.js rows would match nothing.
+        edit_published_payload(
+            live_app, "tietoa", lambda payload: payload.update(layout_phone="tabs")
+        )
     route = SCREEN_ROUTES[screen]
     response = page.goto(f"{live_app.base_url}{route}")
     assert response.status == 200, (
@@ -199,7 +206,7 @@ def test_nothing_marked_hidden_is_drawn_on_this_screen(
     to load should report that once, not twice in two different vocabularies.
     """
     open_screen(page, live_app, screen, skin)
-    selectors = selectors_for(screen)
+    selectors = selectors_for(screen, skin)
 
     # GUARD 1 — belt and braces. CASES is derived from screens(), so a screen
     # that reaches here always has a selector; this fires only if CASES ever

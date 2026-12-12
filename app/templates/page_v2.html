@@ -163,6 +163,42 @@
 </section>
 {%- endmacro %}
 
+{# ---- the split bands' layout (LLM-COP-84) ------------------------------
+   The four split kinds — tietoa, palvelut, vastaanottoajat, sijainti — draw
+   their picture half (.v2-band-media) and their copy half (.v2-band-copy)
+   side by side on PC and stacked on a phone. The owner picks per band:
+
+   band_layout: the PC class. `left` and `right` are the two sides the
+   alternation already drew; `full` is Leveä, one column. The side itself
+   comes from the dispatch loop below, which resolves the stored choice
+   (app/layouts.py) and falls back to the alternation.
+
+   band_tabs and panel_attrs: the phone's Välilehdet, a WAI-ARIA tab list
+   over the two halves that are ALREADY there — no wrapper, so every bound
+   element keeps its place and its data-field, and the label stays outside
+   both, naming the band whichever half shows. Teksti first and selected
+   (answer 4). The list is served `hidden` and only app/static/halves.js
+   reveals it, under the phone width: without the script, or on PC, both
+   halves are drawn and no tab is. Ids are the band's anchor plus a suffix;
+   there is one band per kind. The list is named by the band's label —
+   aria-labelledby while the label is drawn (it gets its id only on such a
+   band), the stored label text as aria-label while the owner's switch has
+   it off, and no name when that text is empty — so a screen reader hears
+   which band's Teksti it is on. The three definitions trim the whitespace
+   around them, so a page that uses none of them gains no byte. -#}
+{% macro band_layout(side) -%}
+{{ 'v2-band-wide' if side == 'full' else 'v2-band-media-' ~ side }}
+{%- endmacro -%}
+
+{% macro panel_attrs(kind, half) %} id="{{ anchors[kind] }}-{{ half }}" role="tabpanel" aria-labelledby="{{ anchors[kind] }}-{{ half }}-tab"{% endmacro -%}
+
+{% macro band_tabs(kind, show_label, label) -%}
+<div class="v2-band-tabs" role="tablist"{% if show_label %} aria-labelledby="{{ anchors[kind] }}-label"{% elif label %} aria-label="{{ label }}"{% endif %} hidden>
+  <button type="button" class="v2-band-tab" role="tab" id="{{ anchors[kind] }}-teksti-tab" aria-controls="{{ anchors[kind] }}-teksti" aria-selected="true">Teksti</button>
+  <button type="button" class="v2-band-tab" role="tab" id="{{ anchors[kind] }}-kuva-tab" aria-controls="{{ anchors[kind] }}-kuva" aria-selected="false" tabindex="-1">Kuva</button>
+</div>
+{%- endmacro -%}
+
 {# ---- tietoa: the portrait + bio band -----------------------------------
    v2-cp-section-portrait (desktop) and v2-cp-phone-scroll-1 / -2 (phone).
    The image column and the copy column side by side on desktop, stacked on
@@ -186,13 +222,18 @@
    `side` is a parameter like every other band's, NOT the hardcoded
    v2-band-media-left it used to be: PUT /api/sections/order (app/sectionlist.py)
    rewrites position for the whole list, so "tietoa is the first band with a
-   picture" is an owner-editable fact. See the dispatch loop below. #}
-{% macro tietoa(p, sid='', side='left') -%}
-<section id="{{ anchors['tietoa'] }}" class="v2-band v2-band-media-{{ side }}" data-section="{{ sid }}" data-kind="tietoa">
-  <div class="v2-band-media">{{ portrait_slot(p.image|image_url, p.image_alt, p.image_shape) }}</div>
-  {% if p|shown('section_label') %}<p class="section-kicker v2-section-label about-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
+   picture" is an owner-editable fact. See the dispatch loop below. `full` is
+   the owner's Leveä (LLM-COP-84): one column, the picture above the copy.
+
+   The picture half is never empty here (the placeholder fills it), so the
+   phone switch is drawn whenever the copy half is (see band_tabs). #}
+{% macro tietoa(p, sid='', side='left', ns=None) -%}
+{% set tabs = (p|shown('nostolause') or p|shown('leipäteksti') or p|shown('facts')) and (p.layout_phone|layout_phone) == 'tabs' %}{% if tabs and ns %}{% set ns.tabs = true %}{% endif -%}
+<section id="{{ anchors['tietoa'] }}" class="v2-band {{ band_layout(side) }}" data-section="{{ sid }}" data-kind="tietoa">
+  <div class="v2-band-media"{% if tabs %}{{ panel_attrs('tietoa', 'kuva') }}{% endif %}>{{ portrait_slot(p.image|image_url, p.image_alt, p.image_shape) }}</div>
+  {% if p|shown('section_label') %}<p class="section-kicker v2-section-label about-kicker"{% if tabs %} id="{{ anchors['tietoa'] }}-label"{% endif %} data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}{% if tabs %}{{ band_tabs('tietoa', p|shown('section_label'), p.section_label) }}{% endif %}
   {% if p|shown('nostolause') or p|shown('leipäteksti') or p|shown('facts') %}
-  <div class="v2-band-copy">
+  <div class="v2-band-copy"{% if tabs %}{{ panel_attrs('tietoa', 'teksti') }}{% endif %}>
     {% if p|shown('nostolause') %}<h2 class="v2-band-heading" data-section="{{ sid }}" data-field="nostolause">{{ p.nostolause }}</h2>{% endif %}
     {% if p|shown('leipäteksti') %}<div class="v2-band-body" data-section="{{ sid }}" data-field="leipäteksti">{{ p['leipäteksti']|render_rich }}</div>{% endif %}
     {% if p|shown('facts') %}{{ fact_row(p.facts) }}{% endif %}
@@ -227,17 +268,24 @@
 
    show_label and show_copy carry the owner's switches (LLM-COP-80): the
    label's own, and whether any element the caller draws is still on, so
-   a band whose copy is all switched off draws no empty .v2-band-copy. #}
-{% macro prose_band(kind, label, sid, media_src=None, media_alt='', shape='', side='left', show_label=True, show_copy=True) -%}
-<section id="{{ anchors[kind] }}" class="v2-band {% if media_src %}v2-band-media-{{ side }}{% else %}v2-band-prose{% endif %}" data-section="{{ sid }}" data-kind="{{ kind }}">
-  {% if media_src %}<div class="v2-band-media">{{ portrait_slot(media_src, media_alt, shape) }}</div>{% endif %}
-  {% if show_label %}<p class="section-kicker v2-section-label" data-section="{{ sid }}" data-field="section_label">{{ label }}</p>{% endif %}
-  {% if show_copy %}<div class="v2-band-copy">{{ caller() }}</div>{% endif %}
+   a band whose copy is all switched off draws no empty .v2-band-copy.
+
+   `phone` is the band's resolved phone layout (LLM-COP-84). The switch is
+   drawn only when BOTH halves are: a band with no picture, or with its copy
+   all switched off, is drawn exactly as Allekkain draws it — there is
+   nothing to switch to. The same holds for `side`: with no picture there is
+   no side, and the prose layout ignores it. #}
+{% macro prose_band(kind, label, sid, media_src=None, media_alt='', shape='', side='left', show_label=True, show_copy=True, phone='', ns=None) -%}
+{% set tabs = media_src and show_copy and phone == 'tabs' %}{% if tabs and ns %}{% set ns.tabs = true %}{% endif -%}
+<section id="{{ anchors[kind] }}" class="v2-band {% if media_src %}{{ band_layout(side) }}{% else %}v2-band-prose{% endif %}" data-section="{{ sid }}" data-kind="{{ kind }}">
+  {% if media_src %}<div class="v2-band-media"{% if tabs %}{{ panel_attrs(kind, 'kuva') }}{% endif %}>{{ portrait_slot(media_src, media_alt, shape) }}</div>{% endif %}
+  {% if show_label %}<p class="section-kicker v2-section-label"{% if tabs %} id="{{ anchors[kind] }}-label"{% endif %} data-section="{{ sid }}" data-field="section_label">{{ label }}</p>{% endif %}{% if tabs %}{{ band_tabs(kind, show_label, label) }}{% endif %}
+  {% if show_copy %}<div class="v2-band-copy"{% if tabs %}{{ panel_attrs(kind, 'teksti') }}{% endif %}>{{ caller() }}</div>{% endif %}
 </section>
 {%- endmacro %}
 
-{% macro palvelut(p, sid='', side='left') -%}
-{% call prose_band('palvelut', p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side, p|shown('section_label'), p|shown('services') or p|shown('more_label')) %}
+{% macro palvelut(p, sid='', side='left', ns=None) -%}
+{% call prose_band('palvelut', p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side, p|shown('section_label'), p|shown('services') or p|shown('more_label'), p.layout_phone|layout_phone, ns) %}
   {% if p|shown('services') %}
   <ul class="v2-service-list">
     {% for name in p.services %}<li class="v2-service-item">{{ name }}</li>{% endfor %}
@@ -247,8 +295,8 @@
 {% endcall %}
 {%- endmacro %}
 
-{% macro vastaanottoajat(p, sid='', side='left') -%}
-{% call prose_band('vastaanottoajat', p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side, p|shown('section_label'), p|shown('days') or p|shown('booking_note')) %}
+{% macro vastaanottoajat(p, sid='', side='left', ns=None) -%}
+{% call prose_band('vastaanottoajat', p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side, p|shown('section_label'), p|shown('days') or p|shown('booking_note'), p.layout_phone|layout_phone, ns) %}
   {# Its own item class, not v2-fact-line: opening hours are not the fact
      row the prose and portrait bands draw, and one class for both would
      make either one uncountable on its own. #}
@@ -266,8 +314,8 @@
 {% endcall %}
 {%- endmacro %}
 
-{% macro sijainti(p, sid='', side='left') -%}
-{% call prose_band('sijainti', p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side, p|shown('section_label'), p|shown('address')) %}
+{% macro sijainti(p, sid='', side='left', ns=None) -%}
+{% call prose_band('sijainti', p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side, p|shown('section_label'), p|shown('address'), p.layout_phone|layout_phone, ns) %}
   <p class="v2-band-note v2-address" data-section="{{ sid }}" data-field="address">{{ p.address }}</p>
 {% endcall %}
 {%- endmacro %}
@@ -400,23 +448,34 @@
    stale the moment they did. In the shipped order tietoa is the first band
    with a picture, so it is `left` and these bytes are what they always were.
 
+   THE OWNER MAY OVERRIDE IT PER BAND (LLM-COP-84): layout_desktop, resolved
+   by the layout_desktop filter (app/layouts.py), is `left`, `right` or
+   `full` (Leveä) for that band alone, and "" — Automaattinen, the seed —
+   keeps the alternation. The override never touches the counter, so every
+   band left on Automaattinen keeps the side it had and reordering still
+   works. hero and yhteydenotto are handed no side, so a value stored on them
+   changes nothing. Each split band is handed `band` too, and sets band.tabs
+   when it DRAWS the phone switch (both halves present, Välilehdet chosen);
+   only then is app/static/halves.js loaded, so a page with no switch is the
+   page it was before this choice existed.
+
    tietoa counts as a media band whether or not its image is set, because it
    draws its slot either way (see its macro); a prose band counts only when it
    has a picture. section.payload.image is safe on hero and yhteydenotto,
    which declare no such key: Jinja answers Undefined and image_url
    type-guards before it pattern-matches (app/images.py). #}
 <main class="v2-main">
-  {% set band = namespace(media=0) %}
+  {% set band = namespace(media=0, tabs=false) %}
   {% for section in sections %}
     {% set has_media = section.kind == 'tietoa' or (section.payload.image|image_url) %}
     {% if has_media %}{% set band.media = band.media + 1 %}{% endif %}
-    {% set side = 'left' if band.media % 2 == 1 else 'right' %}
+    {% set side = section.payload.layout_desktop|layout_desktop or ('left' if band.media % 2 == 1 else 'right') %}
     {% if section.kind == 'hero' %}{{ hero(section.payload, section.id) }}
-    {% elif section.kind == 'tietoa' %}{{ tietoa(section.payload, section.id, side) }}
-    {% elif section.kind == 'palvelut' %}{{ palvelut(section.payload, section.id, side) }}
-    {% elif section.kind == 'vastaanottoajat' %}{{ vastaanottoajat(section.payload, section.id, side) }}
+    {% elif section.kind == 'tietoa' %}{{ tietoa(section.payload, section.id, side, band) }}
+    {% elif section.kind == 'palvelut' %}{{ palvelut(section.payload, section.id, side, band) }}
+    {% elif section.kind == 'vastaanottoajat' %}{{ vastaanottoajat(section.payload, section.id, side, band) }}
     {% elif section.kind == 'yhteydenotto' %}{{ yhteydenotto(section.payload, section.id) }}
-    {% elif section.kind == 'sijainti' %}{{ sijainti(section.payload, section.id, side) }}
+    {% elif section.kind == 'sijainti' %}{{ sijainti(section.payload, section.id, side, band) }}
     {% endif %}
   {% endfor %}
 </main>
@@ -437,7 +496,7 @@
 {# After the contact dialog, never before: two backdrops with the same
    z-index paint in tree order, and this one has to land on top of it. #}
 {% include "gdpr_dialog.html" %}
-{% if preview %}<script src="{{ url_for('static', filename='preview.js') }}"></script>{% endif %}
+{% if preview %}<script src="{{ url_for('static', filename='preview.js') }}"></script>{% endif %}{% if band.tabs %}<script src="{{ url_for('static', filename='halves.js') }}"></script>{% endif %}
 {% if direct_edit %}{% include "direct_edit_chrome.html" %}{% endif %}
 
 </body>

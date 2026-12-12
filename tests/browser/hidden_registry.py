@@ -87,15 +87,24 @@ class Site:
     order to find the line the sweep is complaining about.
     """
 
-    __slots__ = ("file", "lhs", "note", "reachable", "screens", "selector")
+    __slots__ = (
+        "file", "lhs", "note", "reachable", "screens", "selector", "skins"
+    )
 
-    def __init__(self, file, lhs, selector, screens, reachable=True, note=""):
+    def __init__(
+        self, file, lhs, selector, screens, reachable=True, note="", skins=None
+    ):
         self.file = file
         self.lhs = lhs
         self.selector = selector
         self.screens = tuple(screens)
         self.reachable = reachable
         self.note = note
+        # The skins a skinned screen renders the element on; None is both.
+        # Only V2 draws the split bands' phone switch (LLM-COP-84), and a
+        # selector probed on a skin that never renders it would trip the
+        # sweep's "matched nothing" guard for the wrong reason.
+        self.skins = None if skins is None else tuple(skins)
 
     @property
     def key(self):
@@ -139,6 +148,11 @@ SITES = (
     Site("edit.js", "ilmoitusRow", ".ilmoitus-row", ("edit",)),
     Site("edit.js", "viestilomakeRow", ".viestilomake-row", ("edit",)),
     Site("edit.js", "muotoRow", ".muoto-row", ("edit",)),
+    # The two layout rows (LLM-COP-84): refreshLayoutRows loops over
+    # `.asettelu-row` as `row`, and hides each row's `.asettelu-note`, the
+    # "(vain Kuvallinen)" after its title, as `note`.
+    Site("edit.js", "row", ".asettelu-row", ("edit",)),
+    Site("edit.js", "note", ".asettelu-note", ("edit",)),
     Site("edit.js", "savedNote", ".draft-saved-note", ("edit",)),
     Site("edit.js", "peruutaNote", ".peruuta-note", ("edit",)),
     # Both queried off a `.kuva-row` inside createImageRow (:309-310), so the
@@ -150,6 +164,22 @@ SITES = (
     # The panel tab bodies, :42 `.panel-body[data-panel]`. The attribute is
     # part of the query, so it is part of the selector.
     Site("edit.js", "body", ".panel-body[data-panel]", ("edit",)),
+
+    # --- app/static/halves.js ----------------------------------------------
+    # page_v2.html loads it only when a split band asked for the phone
+    # switch, so the sweep's V2 cases plant one (test_browser_hidden.py's
+    # open_screen). `list` is the band's tablist, `panel` either half the
+    # switch shows or hides — the two halves carry role="tabpanel" only on
+    # such a band, which is what keeps the selector off every other band.
+    Site("halves.js", "list", ".v2-band-tabs", ("public", "direct"),
+         skins=("v2",)),
+    Site(
+        "halves.js",
+        "panel",
+        '.v2-band-media[role="tabpanel"], .v2-band-copy[role="tabpanel"]',
+        ("public", "direct"),
+        skins=("v2",),
+    ),
 
     # --- app/static/section-form.js ----------------------------------------
     # createSectionForm builds the tag per field (:53-56) and hides it, so it
@@ -231,14 +261,22 @@ SITES = (
 KEYS = {site.key for site in SITES}
 
 
-def selectors_for(screen):
-    """Every distinct selector this table says is rendered on `screen`.
+def selectors_for(screen, skin=None):
+    """Every distinct selector this table says is rendered on `screen`, in
+    `skin` where the screen is skinned.
 
     Distinct, because two assignment sites legitimately write to the same
     element — sectionlist.js's `items` and `other` are both `.row-menu-items`
     — and probing it twice would say nothing the first probe did not.
     """
-    return sorted({site.selector for site in SITES if screen in site.screens})
+    return sorted(
+        {
+            site.selector
+            for site in SITES
+            if screen in site.screens
+            and (site.skins is None or skin is None or skin in site.skins)
+        }
+    )
 
 
 def screens():

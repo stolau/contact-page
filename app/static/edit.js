@@ -36,6 +36,7 @@
   var viestilomakeToggle = document.querySelector(".viestilomake-toggle");
   var muotoRow = document.querySelector(".muoto-row");
   var muotoOptions = document.querySelectorAll(".muoto-option");
+  var asetteluRows = document.querySelectorAll(".asettelu-row");
   var muutOsiotList = document.querySelector(".muut-osiot-list");
   var savedNote = document.querySelector(".draft-saved-note");
   var savedTime = document.querySelector(".saved-time");
@@ -273,6 +274,7 @@
     refreshNoticeRow(section.kind !== "yhteydenotto");
     refreshFormRow(section.kind !== "yhteydenotto");
     refreshShapeRow(section.kind);
+    refreshLayoutRows(section.kind);
     // The style mark's SOURCE changes with the open section — `draft` when
     // the hero is open, hero.payload otherwise — so switching sections owes
     // it a refresh even though the stored value did not move. The two colour
@@ -533,6 +535,60 @@
     });
   });
 
+  /* ---- the split band's layout, PC and phone (LLM-COP-84) ---- */
+
+  // layout_desktop and layout_phone are the shape row's kind of field: a
+  // constrained vocabulary (app/layouts.py), no FIELD_LABELS entry, written
+  // by a button press into the open section's own draft. Each row carries
+  // its field in data-field and its choices as buttons the server drew from
+  // app/layouts.py, so nothing here names a value.
+  //
+  // The mark mirrors resolve_layout_desktop / resolve_layout_phone: a stored
+  // value that is one of the row's choices is that choice, and anything else
+  // is "" — Automaattinen, Allekkain — which is what the page draws for it.
+  // The buttons ARE the vocabulary, so the mirror cannot drift from it.
+  //
+  // The page reads both only on Kuvallinen (LLM-COP-84, answer 2), so on
+  // Perus the rows are disabled and say so. The style is read from the
+  // hero's DRAFT through heroValueNow, the source the Ulkoasu tab's mark
+  // uses, so choosing Kuvallinen a moment ago is enough; "v2" is
+  // Kuvallinen, and everything else resolves to Perus (app/styles.py).
+  function refreshLayoutRows(kind) {
+    var perus = heroValueNow("style") !== "v2";
+    asetteluRows.forEach(function (row) {
+      var field = row.dataset.field;
+      if (kind !== undefined) row.hidden = !declares(kind, field);
+      var options = row.querySelectorAll(".asettelu-option");
+      var stored = draft && draft[field];
+      var active = "";
+      options.forEach(function (option) {
+        if (option.dataset.layout === stored) active = stored;
+      });
+      options.forEach(function (option) {
+        option.classList.toggle("active", option.dataset.layout === active);
+        option.disabled = perus;
+      });
+      row.classList.toggle("asettelu-off", perus);
+      var note = row.querySelector(".asettelu-note");
+      note.hidden = !perus;
+    });
+  }
+
+  function setLayout(field, value) {
+    draft[field] = value;
+    refreshLayoutRows();
+    // Saved at once, setShape's reason: a press is a whole decision.
+    return save();
+  }
+
+  asetteluRows.forEach(function (row) {
+    row.querySelectorAll(".asettelu-option").forEach(function (option) {
+      option.addEventListener("click", function () {
+        setLayout(row.dataset.field, option.dataset.layout);
+      });
+    });
+  });
+
   /* ---- ulkoasu: the site-wide style (LLM-COP-22) and the two colours
          (USR-COP-2) ---- */
 
@@ -560,6 +616,10 @@
     tyyliOptions.forEach(function (option) {
       option.classList.toggle("active", option.dataset.style === active);
     });
+    // The layout rows are live on Kuvallinen only, so every refresh of the
+    // style mark — a section opened, a style chosen, Peruuta — refreshes
+    // their disabled state from the same value (LLM-COP-84).
+    refreshLayoutRows();
   }
 
   // The swatch shows the STORED colour when there is one and the skin's own
@@ -716,6 +776,8 @@
       // through the hero-open branch of setStyle, so an optimistic mark left
       // by a failed style write has to go back with the rest of the draft.
       // And for the two colours, which take the same hero-open branch.
+      // refreshStyleOptions also re-marks the two layout rows, the seventh
+      // writer of `draft`, whose setLayout marks optimistically too.
       refreshStyleOptions();
       refreshColorInputs();
       reloadPreview();
