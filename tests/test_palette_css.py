@@ -989,6 +989,9 @@ UNACCOUNTED = {
                 " rgba(20, 50, 74, 0) 100% )"
             ),
         ),
+        # The phone's selected tab (LLM-COP-84): white text on navy, no
+        # accent text, the .brand-avatar case.
+        ('.v2-band-tab[aria-selected="true"]', "var(--v2-navy)"),
         (".portrait", "#eceff1"),
         (".v2-contact-card", "var(--v2-navy)"),
         (
@@ -1072,7 +1075,7 @@ def test_the_surface_elimination_is_still_exhaustive(filename, surfaces, skin):
       V1 comment names: the login dialog's scrim, which carries no text.
     * style-v2.css — 27 declarations, of which 6 surface, 4 owner-role, 1
       transparent and 7 none are dropped, leaving the NINE the V2 comment
-      lists.
+      lists. (TEN since LLM-COP-84's selected phone tab, white on navy.)
 
     THE FOUR-WAY RECONCILIATION with the eleven entries that list used to
     carry, 11 − 3 + 1 == 9, recorded because a reader who counts will

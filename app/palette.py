@@ -365,7 +365,7 @@ def ring_on(fills, grounds):
 V1_SURFACES = ("#faf7f2", "#ffffff")
 
 # V2: --v2-page, --v2-card and --v2-tint. The same elimination, run against
-# style-v2.css, leaves NINE non-token backgrounds rather than one, and every
+# style-v2.css, leaves TEN non-token backgrounds rather than one, and every
 # one of them is listed here because "no rust text sits on any of them" is a
 # claim about a set, and a set stated loosely is a set nobody can re-check:
 #
@@ -376,6 +376,9 @@ V1_SURFACES = ("#faf7f2", "#ffffff")
 #                            on --v2-card (:256)
 #   3. :240 .v2-hero-fade    the fade at the foot of the band — no text
 #   4. :281 .v2-hero-rule    a 1px gradient rule — no text
+#   4a.     .v2-band-tab[aria-selected="true"]  --v2-navy; the phone's
+#                            selected Teksti | Kuva tab (LLM-COP-84), its
+#                            label a frozen `color: #fff` on the same rule
 #   5. :465 .portrait        #eceff1; its placeholder text is --v2-muted
 #                            (:473)
 #   6. :541 .v2-contact-card --v2-navy; its one <a>, .gdpr-open, is
