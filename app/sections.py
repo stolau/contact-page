@@ -2,7 +2,7 @@
 
 import json
 
-from .notice import contact_form_off
+from .notice import contact_form_off, shown
 from .palette import palette_css
 from .styles import resolve_style
 
@@ -73,12 +73,13 @@ def site_chrome(conn, column="published"):
     """The page-wide chrome the templates render — brand, browser title and
     footer — plus the avatar initials derived from the brand (LLM-COP-10),
     and the site-wide style the caller picks a template with (LLM-COP-22),
-    and the owner's colour override as ready-to-emit CSS (USR-COP-2).
+    and the owner's colour override as ready-to-emit CSS (USR-COP-2), and
+    whether the header's contact button is switched on (LLM-COP-83).
 
     Read from the hero row by kind and *ignoring state*, so hiding the
     Aloitusosio does not blank the header and the tab title. A missing row or
-    missing keys give empty strings: a pre-migration or blank row must not
-    raise.
+    missing keys give empty strings (header_contact_shown: True, the button
+    shown): a pre-migration or blank row must not raise.
 
     Returned as flat scalars, never a dict. page.html is imported as a macro
     module by _section_row.html with a context that binds none of these, and
@@ -132,6 +133,13 @@ def site_chrome(conn, column="published"):
             payload.get("color_main", ""),
             payload.get("color_accent", ""),
         ),
+        # The header's contact button switch (LLM-COP-83): a bool from the
+        # hero payload of THIS column, so the draft preview shows the
+        # owner's unpublished choice and the public page the published one.
+        # The button sits in the page chrome, not in the hero band, so the
+        # templates read it here rather than off the hero section's payload.
+        # A missing row or a payload without `hidden` gives True: shown().
+        "header_contact_shown": shown(payload, "header_contact"),
     }
 
 

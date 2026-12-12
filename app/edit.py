@@ -15,7 +15,14 @@ from flask import Blueprint, current_app, jsonify, render_template, request
 
 from . import auth
 from . import db as database
-from .fields import ANCHORS, FIELD_LABELS, FIELDS, NAV_LABELS, SECTION_NAMES
+from .fields import (
+    ANCHORS,
+    FIELD_LABELS,
+    FIELDS,
+    HIDEABLE,
+    NAV_LABELS,
+    SECTION_NAMES,
+)
 from .images import collect_unreferenced
 from .palette import ROLE_TOKENS
 from .sanitize import validate_payload
@@ -72,6 +79,9 @@ def muokkaa():
         "field_labels": FIELD_LABELS,
         "section_names": SECTION_NAMES,
         "anchors": ANCHORS,
+        # Which elements of each kind the owner may switch off (LLM-COP-83),
+        # from its one declaration in app/fields.py.
+        "hideable": HIDEABLE,
     }
     return render_template(
         "edit.html",

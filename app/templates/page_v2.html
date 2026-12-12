@@ -137,20 +137,28 @@
     <div class="v2-hero-fade" aria-hidden="true"></div>
   </div>
   <div class="v2-hero-card">
-    <p class="v2-hero-kicker" data-section="{{ sid }}" data-field="kicker">{{ p.kicker }}</p>
-    <h1 class="v2-hero-title" data-section="{{ sid }}" data-field="title">{{ p.title }}</h1>
+    {# Each element is drawn only while the owner's switch for it is on, and
+       a wrapper whose every child is off is not drawn: page.html's hero
+       macro states the rule (LLM-COP-80). #}
+    {% if p|shown('kicker') %}<p class="v2-hero-kicker" data-section="{{ sid }}" data-field="kicker">{{ p.kicker }}</p>{% endif %}
+    {% if p|shown('title') %}<h1 class="v2-hero-title" data-section="{{ sid }}" data-field="title">{{ p.title }}</h1>{% endif %}
     <span class="v2-hero-rule" aria-hidden="true"></span>
-    <p class="v2-hero-subtitle" data-section="{{ sid }}" data-field="subtitle">{{ p.subtitle }}</p>
-    <div class="v2-hero-intro desktop-only" data-section="{{ sid }}" data-field="ingress">{{ p.ingress|render_rich }}</div>
-    <div class="v2-hero-intro phone-only" data-section="{{ sid }}" data-field="ingress_mobile">{{ p.ingress_mobile|render_rich }}</div>
+    {% if p|shown('subtitle') %}<p class="v2-hero-subtitle" data-section="{{ sid }}" data-field="subtitle">{{ p.subtitle }}</p>{% endif %}
+    {% if p|shown('ingress') %}<div class="v2-hero-intro desktop-only" data-section="{{ sid }}" data-field="ingress">{{ p.ingress|render_rich }}</div>{% endif %}
+    {% if p|shown('ingress_mobile') %}<div class="v2-hero-intro phone-only" data-section="{{ sid }}" data-field="ingress_mobile">{{ p.ingress_mobile|render_rich }}</div>{% endif %}
+    {% if p|shown('facts') %}
     <ul class="fact-cards v2-fact-cards">
       {% for fact in p.facts %}{{ fact_card(fact) }}{% endfor %}
     </ul>
+    {% endif %}
+    {% set contact_drawn = not contact_form_off and p|shown('contact_label') %}
+    {% if contact_drawn or p|shown('services_label') %}
     <div class="cta-row v2-cta-row">
-      {% if not contact_form_off %}<button type="button" class="button primary cta-contact" data-section="{{ sid }}" data-field="contact_label">{{ p.contact_label }}</button>{% endif %}
-      <a class="button secondary cta-services" href="#{{ anchors['palvelut'] }}" data-section="{{ sid }}" data-field="services_label">{{ p.services_label }}</a>
+      {% if contact_drawn %}<button type="button" class="button primary cta-contact" data-section="{{ sid }}" data-field="contact_label">{{ p.contact_label }}</button>{% endif %}
+      {% if p|shown('services_label') %}<a class="button secondary cta-services" href="#{{ anchors['palvelut'] }}" data-section="{{ sid }}" data-field="services_label">{{ p.services_label }}</a>{% endif %}
     </div>
-    <p class="v2-hero-credentials" data-section="{{ sid }}" data-field="credentials">{{ p.credentials }}</p>
+    {% endif %}
+    {% if p|shown('credentials') %}<p class="v2-hero-credentials" data-section="{{ sid }}" data-field="credentials">{{ p.credentials }}</p>{% endif %}
   </div>
 </section>
 {%- endmacro %}
@@ -182,12 +190,14 @@
 {% macro tietoa(p, sid='', side='left') -%}
 <section id="{{ anchors['tietoa'] }}" class="v2-band v2-band-media-{{ side }}" data-section="{{ sid }}" data-kind="tietoa">
   <div class="v2-band-media">{{ portrait_slot(p.image|image_url, p.image_alt, p.image_shape) }}</div>
-  <p class="section-kicker v2-section-label about-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>
+  {% if p|shown('section_label') %}<p class="section-kicker v2-section-label about-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
+  {% if p|shown('nostolause') or p|shown('leipäteksti') or p|shown('facts') %}
   <div class="v2-band-copy">
-    <h2 class="v2-band-heading" data-section="{{ sid }}" data-field="nostolause">{{ p.nostolause }}</h2>
-    <div class="v2-band-body" data-section="{{ sid }}" data-field="leipäteksti">{{ p['leipäteksti']|render_rich }}</div>
-    {{ fact_row(p.facts) }}
+    {% if p|shown('nostolause') %}<h2 class="v2-band-heading" data-section="{{ sid }}" data-field="nostolause">{{ p.nostolause }}</h2>{% endif %}
+    {% if p|shown('leipäteksti') %}<div class="v2-band-body" data-section="{{ sid }}" data-field="leipäteksti">{{ p['leipäteksti']|render_rich }}</div>{% endif %}
+    {% if p|shown('facts') %}{{ fact_row(p.facts) }}{% endif %}
   </div>
+  {% endif %}
 </section>
 {%- endmacro %}
 
@@ -213,29 +223,36 @@
    two are not in conflict — see the tietoa macro above for the designs that
    say so. Nothing here is bound: image, image_alt and image_shape carry no
    data-field on either skin, so the V1/V2 binding fence is satisfied by
-   construction in every data state. #}
-{% macro prose_band(kind, label, sid, media_src=None, media_alt='', shape='', side='left') -%}
+   construction in every data state.
+
+   show_label and show_copy carry the owner's switches (LLM-COP-80): the
+   label's own, and whether any element the caller draws is still on, so
+   a band whose copy is all switched off draws no empty .v2-band-copy. #}
+{% macro prose_band(kind, label, sid, media_src=None, media_alt='', shape='', side='left', show_label=True, show_copy=True) -%}
 <section id="{{ anchors[kind] }}" class="v2-band {% if media_src %}v2-band-media-{{ side }}{% else %}v2-band-prose{% endif %}" data-section="{{ sid }}" data-kind="{{ kind }}">
   {% if media_src %}<div class="v2-band-media">{{ portrait_slot(media_src, media_alt, shape) }}</div>{% endif %}
-  <p class="section-kicker v2-section-label" data-section="{{ sid }}" data-field="section_label">{{ label }}</p>
-  <div class="v2-band-copy">{{ caller() }}</div>
+  {% if show_label %}<p class="section-kicker v2-section-label" data-section="{{ sid }}" data-field="section_label">{{ label }}</p>{% endif %}
+  {% if show_copy %}<div class="v2-band-copy">{{ caller() }}</div>{% endif %}
 </section>
 {%- endmacro %}
 
 {% macro palvelut(p, sid='', side='left') -%}
-{% call prose_band('palvelut', p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side) %}
+{% call prose_band('palvelut', p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side, p|shown('section_label'), p|shown('services') or p|shown('more_label')) %}
+  {% if p|shown('services') %}
   <ul class="v2-service-list">
     {% for name in p.services %}<li class="v2-service-item">{{ name }}</li>{% endfor %}
   </ul>
-  <a class="v2-band-link all-services" href="#{{ anchors['palvelut'] }}" data-section="{{ sid }}" data-field="more_label">{{ p.more_label }}</a>
+  {% endif %}
+  {% if p|shown('more_label') %}<a class="v2-band-link all-services" href="#{{ anchors['palvelut'] }}" data-section="{{ sid }}" data-field="more_label">{{ p.more_label }}</a>{% endif %}
 {% endcall %}
 {%- endmacro %}
 
 {% macro vastaanottoajat(p, sid='', side='left') -%}
-{% call prose_band('vastaanottoajat', p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side) %}
+{% call prose_band('vastaanottoajat', p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side, p|shown('section_label'), p|shown('days') or p|shown('booking_note')) %}
   {# Its own item class, not v2-fact-line: opening hours are not the fact
      row the prose and portrait bands draw, and one class for both would
      make either one uncountable on its own. #}
+  {% if p|shown('days') %}
   <ul class="v2-fact-row v2-hours-row">
     {%- for day in p.days %}
     <li class="v2-hours-line">
@@ -244,12 +261,13 @@
     </li>
     {%- endfor %}
   </ul>
-  <p class="v2-band-note" data-section="{{ sid }}" data-field="booking_note">{{ p.booking_note }}</p>
+  {% endif %}
+  {% if p|shown('booking_note') %}<p class="v2-band-note" data-section="{{ sid }}" data-field="booking_note">{{ p.booking_note }}</p>{% endif %}
 {% endcall %}
 {%- endmacro %}
 
 {% macro sijainti(p, sid='', side='left') -%}
-{% call prose_band('sijainti', p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side) %}
+{% call prose_band('sijainti', p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side, p|shown('section_label'), p|shown('address')) %}
   <p class="v2-band-note v2-address" data-section="{{ sid }}" data-field="address">{{ p.address }}</p>
 {% endcall %}
 {%- endmacro %}
@@ -274,9 +292,11 @@
    .email: LLM-COP-25 declared all four, so the addresses
    v2-cp-section-contact.contact-band.contact-card describes are satisfied
    from the store rather than reported unsatisfied. Every one of them is
-   emitted UNCONDITIONALLY, empty or not — a conditional element removes
+   emitted whether empty or not — a conditional on the TEXT would remove
    the binding the in-place editor needs, and a migrated store has all four
-   empty.
+   empty. The one condition is the owner's own switch for each (LLM-COP-80,
+   page.html's hero macro states it), and either column is not drawn when
+   everything in it is off.
 
    THE PHONE ROW IS THE SPEC'S contact-call-button (LLM-COP-45) — an
    outlined button under the primary one, which is the element both
@@ -303,9 +323,11 @@
 {% macro yhteydenotto(p, sid='') -%}
 <section id="{{ anchors['yhteydenotto'] }}" class="v2-band v2-contact-band" data-section="{{ sid }}" data-kind="yhteydenotto">
   <div class="v2-contact-card">
+    {% set notice = p|contact_notice %}
+    {% if notice or p|shown('section_label') or p|shown('body') or p|shown('caveat') %}
     <div class="v2-contact-copy">
-      <p class="section-kicker v2-contact-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>
-      <p class="v2-contact-body" data-section="{{ sid }}" data-field="body">{{ p.body }}</p>
+      {% if p|shown('section_label') %}<p class="section-kicker v2-contact-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
+      {% if p|shown('body') %}<p class="v2-contact-body" data-section="{{ sid }}" data-field="body">{{ p.body }}</p>{% endif %}
       {# The availability notice (USR-COP-4) — under the body and above the
          caveat, the same reading position it takes on V1. Conditional and
          UNBOUND for the two reasons page.html's own comment sets out: it
@@ -315,16 +337,19 @@
          data-field on either skin, so the V1/V2 binding fence
          (tests/test_page_v2.py) is satisfied by construction, in every data
          state rather than only the seeded one. #}
-      {% set notice = p|contact_notice %}
       {% if notice %}<p class="v2-contact-notice">{{ notice }}</p>{% endif %}
-      <p class="v2-contact-caveat" data-section="{{ sid }}" data-field="caveat">{{ p.caveat }}</p>
+      {% if p|shown('caveat') %}<p class="v2-contact-caveat" data-section="{{ sid }}" data-field="caveat">{{ p.caveat }}</p>{% endif %}
     </div>
+    {% endif %}
+    {% set send_drawn = not contact_form_off and p|shown('send_label') %}
+    {% if send_drawn or p|shown('phone') or p|shown('email') %}
     <div class="v2-contact-actions">
-      {% if not contact_form_off %}<button type="button" class="button primary v2-contact-primary cta-contact" data-section="{{ sid }}" data-field="send_label">{{ p.send_label }}</button>{% endif %}
+      {% if send_drawn %}<button type="button" class="button primary v2-contact-primary cta-contact" data-section="{{ sid }}" data-field="send_label">{{ p.send_label }}</button>{% endif %}
       {% set phone_href = p.phone|tel_href %}
-      <a class="button secondary v2-contact-call v2-contact-phone" {% if phone_href %}href="{{ phone_href }}" {% endif %}data-section="{{ sid }}" data-field="phone">{{ p.phone }}</a>
-      <p class="v2-contact-action-row v2-contact-email" data-section="{{ sid }}" data-field="email">{{ p.email }}</p>
+      {% if p|shown('phone') %}<a class="button secondary v2-contact-call v2-contact-phone" {% if phone_href %}href="{{ phone_href }}" {% endif %}data-section="{{ sid }}" data-field="phone">{{ p.phone }}</a>{% endif %}
+      {% if p|shown('email') %}<p class="v2-contact-action-row v2-contact-email" data-section="{{ sid }}" data-field="email">{{ p.email }}</p>{% endif %}
     </div>
+    {% endif %}
   </div>
 </section>
 {%- endmacro %}
@@ -342,7 +367,8 @@
     <a href="#{{ anchors[section.kind] }}">{{ nav_labels[section.kind] }}</a>
     {% endif %}{% endfor %}
   </nav>
-  {% if not contact_form_off %}<button type="button" class="button primary header-contact desktop-only">Ota yhteyttä</button>{% endif %}
+  {# The form switch AND its own switch, as page.html's header states. #}
+  {% if not contact_form_off and header_contact_shown is not sameas false %}<button type="button" class="button primary header-contact desktop-only">Ota yhteyttä</button>{% endif %}
   <button type="button" class="menu-toggle phone-only" aria-label="Valikko">&#9776;</button>
 </header>
 

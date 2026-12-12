@@ -1336,3 +1336,87 @@ def test_form_switch_writes_only_off_or_empty(page, expect, live_app):
     expect(public.locator(".header-contact")).to_have_count(1)
     expect(public.locator(".cta-contact")).to_have_count(2)
     public.close()
+
+
+# --- LLM-COP-80: a show/hide switch on each element row ---------------------
+
+
+def field_row(page, label):
+    """One labelled row of the open section's form, whole."""
+    return page.locator(".section-form .field").filter(
+        has=page.locator(".field-label", has_text=re.compile(f"^{re.escape(label)}$"))
+    )
+
+
+def test_switch_writes_declaration_order(page, expect, live_app):
+    """LLM-COP-80 acceptance 8 (e2e), cp-main-edit as LLM-COP-82's accepted
+    design draws it: each element row carries a switch reading Näkyy while
+    shown and Piilossa while off, the row's text box keeps its text, and
+    toggling Painike 2 THEN Yläotsikko stores `hidden` in HIDEABLE order,
+    not click order. Aloitusosio ends in one switch-only row for the header
+    button. Off then on again stores [] and the badge is back to Julkaistu.
+    The wizard, which draws the same form, draws no switch. Planted defect
+    this catches: the switch pushing names in click order."""
+    # The page fixture lands on the first-run wizard: it draws the shared
+    # form and must draw no switch.
+    expect(page.locator(".wizard-panel .field").first).to_be_visible()
+    expect(page.locator(".field-switch")).to_have_count(0)
+
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    expect(page.locator(".section-name")).to_have_text("Aloitusosio")
+
+    kicker = field_row(page, "Yläotsikko")
+    services = field_row(page, "Painike 2")
+    expect(kicker.locator(".field-switch")).to_have_attribute("aria-checked", "true")
+    expect(kicker.locator(".field-switch")).to_have_text("Näkyy")
+    original = kicker.locator("input[type=text]").input_value()
+
+    services.locator(".field-switch").click()
+    kicker.locator(".field-switch").click()
+    expect(kicker.locator(".field-switch")).to_have_text("Piilossa")
+    expect(kicker.locator(".field-switch")).to_have_attribute("aria-checked", "false")
+    expect(kicker.locator("input[type=text]")).to_have_value(original)
+    with page.expect_response("**/api/sections/*/draft"):
+        page.clock.fast_forward("00:03")
+    draft = hero_draft(live_app)
+    assert draft["hidden"] == ["kicker", "services_label"]
+    assert draft["kicker"] == original
+    # The preview follows the draft.
+    preview = page.frame_locator(".preview")
+    expect(preview.locator(".kicker")).to_have_count(0)
+    expect(preview.locator(".cta-services")).to_have_count(0)
+    expect(preview.locator(".main-heading")).to_have_count(1)
+
+    # One switch-only row for the header button, at the foot, no text box.
+    header = page.locator(".section-form .switch-row")
+    expect(header).to_have_count(1)
+    expect(header.locator(".field-label")).to_have_text(
+        "Yläpalkin Ota yhteyttä -painike"
+    )
+    expect(header.locator("input[type=text], textarea")).to_have_count(0)
+    assert page.evaluate(
+        "document.querySelector('.section-form').lastElementChild"
+        ".classList.contains('switch-row')"
+    )
+    # A list is one element with one switch; no picture row has one.
+    expect(field_row(page, "Faktakortit").locator(".field-switch")).to_have_count(1)
+    # Switched off, its items are drawn dashed like every other off row
+    # (LLM-COP-82's list-off design), not by the later .list-row rule.
+    facts = field_row(page, "Faktakortit")
+    facts.locator(".field-switch").click()
+    expect(facts.locator(".field-switch")).to_have_text("Piilossa")
+    assert computed(
+        facts.locator(".list-row textarea").first, "border-top-style"
+    ) == "dashed"
+    facts.locator(".field-switch").click()
+    expect(facts.locator(".field-switch")).to_have_text("Näkyy")
+    expect(page.locator(".kuva-row .field-switch")).to_have_count(0)
+
+    kicker.locator(".field-switch").click()
+    services.locator(".field-switch").click()
+    expect(kicker.locator(".field-switch")).to_have_text("Näkyy")
+    with page.expect_response("**/api/sections/*/draft"):
+        page.clock.fast_forward("00:03")
+    assert hero_draft(live_app)["hidden"] == []
+    assert row_badges(page, live_app.base_url)[0] == "Julkaistu"

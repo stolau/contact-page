@@ -9,6 +9,9 @@ Each kind maps field name -> descriptor:
   {"type": "list", "item": {k: "plain"}}   list of objects with the given plain keys
 
 No field type is restated anywhere else; the seed and the editors read this.
+
+HIDEABLE names, per kind, the elements an owner may switch off; a payload's
+`hidden` list holds the ones that are (LLM-COP-83).
 """
 
 FIELDS = {
@@ -110,6 +113,16 @@ FIELDS = {
         # and they are last instead.
         "color_main": {"type": "plain"},
         "color_accent": {"type": "plain"},
+        # LLM-COP-83: the names of this section's elements the owner has
+        # switched off. Every kind carries it, appended last by the ordering
+        # rule above, and each kind's entry below points here. An element
+        # named in it is not drawn, but its text stays in its own field, so
+        # switching it back on loses nothing — the notice_on reasoning. The
+        # names that may appear are HIDEABLE's, below; app/notice.py's
+        # shown() is the one place that reads the list, and it never trusts
+        # it raw. No FIELD_LABELS entry: the generated form must not draw a
+        # list editor for it.
+        "hidden": {"type": "list", "item": "plain"},
     },
     "tietoa": {
         "nostolause": {"type": "plain"},
@@ -151,6 +164,8 @@ FIELDS = {
         "image": {"type": "plain"},
         "image_alt": {"type": "plain"},
         "image_shape": {"type": "plain"},
+        # LLM-COP-83: switched-off elements — see hero.hidden.
+        "hidden": {"type": "list", "item": "plain"},
     },
     "palvelut": {
         "services": {"type": "list", "item": "plain"},
@@ -163,6 +178,8 @@ FIELDS = {
         "image": {"type": "plain"},
         "image_alt": {"type": "plain"},
         "image_shape": {"type": "plain"},
+        # LLM-COP-83: switched-off elements — see hero.hidden.
+        "hidden": {"type": "list", "item": "plain"},
     },
     "vastaanottoajat": {
         "days": {"type": "list", "item": {"label": "plain", "hours": "plain"}},
@@ -172,6 +189,8 @@ FIELDS = {
         "image": {"type": "plain"},
         "image_alt": {"type": "plain"},
         "image_shape": {"type": "plain"},
+        # LLM-COP-83: switched-off elements — see hero.hidden.
+        "hidden": {"type": "list", "item": "plain"},
     },
     "yhteydenotto": {
         "name_label": {"type": "plain"},
@@ -206,6 +225,8 @@ FIELDS = {
         # message form is off, anything else means on (app/notice.py
         # resolves it). Appended last, by the same rule as the notice keys.
         "form_off": {"type": "plain"},
+        # LLM-COP-83: switched-off elements — see hero.hidden.
+        "hidden": {"type": "list", "item": "plain"},
     },
     "sijainti": {
         "address": {"type": "plain"},
@@ -214,7 +235,44 @@ FIELDS = {
         "image": {"type": "plain"},
         "image_alt": {"type": "plain"},
         "image_shape": {"type": "plain"},
+        # LLM-COP-83: switched-off elements — see hero.hidden.
+        "hidden": {"type": "list", "item": "plain"},
     },
+}
+
+# The elements of each kind the owner may switch off (LLM-COP-83), in the
+# order the panel lists them — the single declaration of which names a
+# payload's `hidden` list may hold. Every name is a key of its kind in FIELDS
+# except hero's header_contact, which is the page header's contact button:
+# it has no text field of its own (it reuses the dialog), so the switch is
+# all there is of it. A list field is one name, switched as a whole. Pictures,
+# their alt text and crop, and the site-wide chrome keys are deliberately
+# absent: an owner removes a picture by clearing it.
+HIDEABLE = {
+    "hero": (
+        "kicker",
+        "title",
+        "subtitle",
+        "ingress",
+        "ingress_mobile",
+        "facts",
+        "contact_label",
+        "services_label",
+        "credentials",
+        "header_contact",
+    ),
+    "tietoa": ("section_label", "nostolause", "leipäteksti", "facts"),
+    "palvelut": ("section_label", "services", "more_label"),
+    "vastaanottoajat": ("section_label", "days", "booking_note"),
+    "yhteydenotto": (
+        "section_label",
+        "body",
+        "phone",
+        "email",
+        "caveat",
+        "send_label",
+    ),
+    "sijainti": ("section_label", "address"),
 }
 
 # The edit panel's Finnish names (LLM-COP-4). Section names follow the

@@ -76,6 +76,11 @@ SEED_SECTIONS = [
             # refusal from a blank hero's Näytä osio.
             "color_main": "",
             "color_accent": "",
+            # The switched-off elements (LLM-COP-83): none. [] is what
+            # blank_payload gives a list, so app/sectionlist.py's
+            # by-value comparison behaves as for every other key, and a
+            # fresh install draws every element it drew before.
+            "hidden": [],
         },
     ),
     (
@@ -134,6 +139,7 @@ SEED_SECTIONS = [
             "image": "",
             "image_alt": "",
             "image_shape": "",
+            "hidden": [],
         },
     ),
     (
@@ -153,6 +159,7 @@ SEED_SECTIONS = [
             "image": "",
             "image_alt": "",
             "image_shape": "",
+            "hidden": [],
         },
     ),
     (
@@ -171,6 +178,7 @@ SEED_SECTIONS = [
             "image": "",
             "image_alt": "",
             "image_shape": "",
+            "hidden": [],
         },
     ),
     (
@@ -209,6 +217,7 @@ SEED_SECTIONS = [
             # The contact-form switch (LLM-COP-69): "" is on, as it always
             # was; only "off" turns the visitor form off.
             "form_off": "",
+            "hidden": [],
         },
     ),
     (
@@ -220,6 +229,7 @@ SEED_SECTIONS = [
             "image": "",
             "image_alt": "",
             "image_shape": "",
+            "hidden": [],
         },
     ),
 ]

@@ -29,12 +29,14 @@ owns the decision, not the rendering of it.
 """
 
 import pytest
+from jinja2 import Undefined
 
 from app.notice import (
     NOTICE_ON,
     contact_form_off,
     contact_notice,
     notice_shown,
+    shown,
 )
 
 TEXT = "Valitettavasti tällä hetkellä ei ole aikoja"
@@ -191,3 +193,49 @@ def test_contact_form_off_only_for_exact_off(value, off):
     `.strip().lower()` in the resolver, which turns "OFF" and "off " off
     (and raises on {} and [])."""
     assert contact_form_off(value) is off
+
+
+# --- LLM-COP-83: is one element switched off ---------------------------------
+
+
+@pytest.mark.parametrize(
+    "hidden",
+    [
+        {},
+        {"title": True},
+        "title",
+        "subtitle",
+        [{}],
+        [{"title": "title"}],
+        ["TITLE"],
+        ["title "],
+        [],
+        None,
+    ],
+)
+def test_shown_resolver_shows_whatever_it_does_not_recognise(hidden):
+    """A `hidden` that is not a list of exact names hides nothing and never
+    raises. "subtitle" is the substring trap: `"title" in "subtitle"` is
+    True, so a resolver that skips the isinstance on the list would hide
+    the title on a stored string. {"title": True} is the key-test trap.
+    Planted defect this catches: `name in p["hidden"]` without the guards."""
+    assert shown({"hidden": hidden}, "title") is True
+
+
+@pytest.mark.parametrize("payload", [{}, None, "", [], Undefined()])
+def test_shown_resolver_shows_without_a_payload_or_its_list(payload):
+    """A payload without `hidden` (an unmigrated row), or no dict at all —
+    including the jinja2 Undefined a template hands over for a missing
+    name — shows the element."""
+    assert shown(payload, "title") is True
+
+
+def test_shown_resolver_hides_only_the_named_element():
+    """The one shape that hides: a list holding the exact name. Every other
+    element of the same payload stays shown."""
+    payload = {"title": "Otsikko", "hidden": ["title"]}
+    assert shown(payload, "title") is False
+    assert shown(payload, "subtitle") is True
+    assert shown(payload, "kicker") is True
+    # The text is not the resolver's to touch.
+    assert payload["title"] == "Otsikko"

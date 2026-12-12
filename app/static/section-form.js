@@ -19,10 +19,22 @@
  *   only            an explicit ordered field subset; the whole kind in
  *                   declaration order when null
  *   onChange        called after every edit
+ *   switches        optional, the panel's alone (LLM-COP-80): the ordered
+ *                   names of this kind the owner may switch off
+ *                   (bootstrap `hideable`, app/fields.py HIDEABLE). Each
+ *                   drawn row named in it gets a show/hide switch in its
+ *                   head; a name that is no field of the kind is drawn as
+ *                   a switch-only row from switchLabels. The wizard passes
+ *                   none and draws no switch.
+ *   switchLabels    the labels of those switch-only rows, by name
  *
  * A field with no label is not drawn (hero.portrait is the standing
  * case); its value still rides along in the payload, which both hosts
  * write whole.
+ *
+ * A switch writes draft.hidden, rebuilt in the `switches` order every time
+ * so the stored list never depends on click order. It never touches the
+ * field's own text: switching an element off keeps what the owner wrote.
  */
 (function () {
   "use strict";
@@ -39,6 +51,8 @@
     var helpers = options.helpers || {};
     var only = options.only || null;
     var onChange = options.onChange;
+    var switches = options.switches || [];
+    var switchLabels = options.switchLabels || {};
 
     function labelFor(name) {
       return (labels[kind] || {})[name];
@@ -57,6 +71,72 @@
       head.appendChild(span);
       head.appendChild(tag);
       return head;
+    }
+
+    // Is NAME switched off in the working draft? Only an exact string item
+    // counts, the rule app/notice.py's shown() reads the stored list by.
+    function isHidden(name) {
+      var hidden = draft.hidden;
+      if (!Array.isArray(hidden)) return false;
+      return hidden.some(function (item) {
+        return item === name;
+      });
+    }
+
+    function setHidden(name, off) {
+      var next = switches.filter(function (other) {
+        return other === name ? off : isHidden(other);
+      });
+      // Bracket notation on purpose: this is the payload's list, not an
+      // element's `hidden`, and tests/test_hidden_registry.py reads every
+      // dotted assignment to `hidden` in the product as a DOM write.
+      draft["hidden"] = next;
+    }
+
+    // The switch at the right end of a row's label line: a button with
+    // role="switch", aria-checked while the element is shown, worded Näkyy /
+    // Piilossa as LLM-COP-82's accepted design draws it. A <button>, not an
+    // <input>: each field's own control is the row's first input, and the
+    // hosts and their tests find it that way. A switched-off row keeps its
+    // controls editable and is only drawn muted (.field-off).
+    function addSwitch(field, head, name) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "field-switch";
+      button.setAttribute("role", "switch");
+      button.setAttribute("aria-label", head.querySelector(".field-label").textContent);
+      var track = document.createElement("span");
+      track.className = "field-switch-track";
+      track.setAttribute("aria-hidden", "true");
+      var word = document.createElement("span");
+      word.className = "field-switch-text";
+      button.appendChild(track);
+      button.appendChild(word);
+      head.appendChild(button);
+      function refresh() {
+        var off = isHidden(name);
+        button.setAttribute("aria-checked", off ? "false" : "true");
+        word.textContent = off ? "Piilossa" : "Näkyy";
+        field.classList.toggle("field-off", off);
+      }
+      button.addEventListener("click", function () {
+        setHidden(name, !isHidden(name));
+        refresh();
+        onChange();
+      });
+      refresh();
+    }
+
+    // A row with a switch and nothing else, for a hideable element that
+    // has no text of its own (hero's header_contact: the header button's
+    // words are the template's).
+    function switchRow(name) {
+      var field = document.createElement("div");
+      field.className = "field switch-row";
+      var head = fieldHead(switchLabels[name]);
+      field.appendChild(head);
+      addSwitch(field, head, name);
+      return field;
     }
 
     function wireMuokataan(field) {
@@ -229,13 +309,25 @@
       // Muotokuva row stands for it); its value rides in the payload.
       if (!labelFor(name)) return;
       var descriptor = fields[kind][name];
+      var field;
       if (descriptor.type === "plain") {
-        mount.appendChild(plainField(name, descriptor));
+        field = plainField(name, descriptor);
       } else if (descriptor.type === "rich") {
-        mount.appendChild(richField(name));
+        field = richField(name);
       } else {
-        mount.appendChild(listField(name, descriptor));
+        field = listField(name, descriptor);
       }
+      if (switches.indexOf(name) !== -1) {
+        addSwitch(field, field.querySelector(".field-head"), name);
+      }
+      mount.appendChild(field);
+    });
+    // Switch-only rows last: the accepted design draws the header button's
+    // row at the foot of Aloitusosio.
+    switches.forEach(function (name) {
+      if (Object.prototype.hasOwnProperty.call(fields[kind], name)) return;
+      if (!switchLabels[name]) return;
+      mount.appendChild(switchRow(name));
     });
   }
 

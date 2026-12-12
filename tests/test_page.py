@@ -26,6 +26,15 @@ from tests.conftest import (
     element_text,
     set_section_state,
 )
+from tests.test_page_v2 import (
+    HEADER_MATRIX,
+    HIDEABLE_CASES,
+    V1_TEMPLATE,
+    assert_header_matrix,
+    assert_hero_button_alone,
+    assert_hidden_element_absent_rest_stays,
+    assert_no_empty_wrapper,
+)
 from tests.test_seed import DURATION
 
 SEED_BY_KIND = dict(SEED_SECTIONS)
@@ -1029,3 +1038,36 @@ def test_unrecognised_form_off_renders_the_form(app, client, value):
     assert "header-contact" in html
     assert len(re.findall(r'class="[^"]*\bcta-contact\b[^"]*"', html)) == 2
     assert "contact-dialog" in html
+
+
+# --- LLM-COP-80: a show/hide switch for each element --------------------------
+#
+# Integration tests over V1 (page.html). The helpers are tests/test_page_v2.py's
+# — the same questions asked of the other skin — imported at the top rather
+# than retyped, the way this file already takes DURATION out of
+# tests/test_seed.py.
+
+@pytest.mark.parametrize("kind, name", HIDEABLE_CASES)
+def test_hidden_element_absent_rest_stays(app, kind, name):
+    """LLM-COP-80 acceptance 1, V1: every (kind, name) in HIDEABLE, switched
+    off on its own, leaves the published page without that element and with
+    every other bound element. Planted defects this catches: the tietoa
+    nostolause unwrapped; the hero .fact-cards items still rendered."""
+    assert_hidden_element_absent_rest_stays(app, V1_TEMPLATE, kind, name)
+
+
+def test_no_empty_wrapper(app):
+    """LLM-COP-80 acceptance 3, V1: no .cta-row, .about-columns or
+    .contact-copy is drawn when everything in it is switched off."""
+    assert_no_empty_wrapper(app, V1_TEMPLATE)
+
+
+@pytest.mark.parametrize("form_off, header_hidden, drawn", HEADER_MATRIX)
+def test_header_button_switch_and_form_off(app, form_off, header_hidden, drawn):
+    """LLM-COP-80 acceptance 4, V1: the header button only for form on AND
+    its own switch on."""
+    assert_header_matrix(app, V1_TEMPLATE, form_off, header_hidden, drawn)
+
+
+def test_hero_contact_hidden_alone_keeps_header_and_dialog(app):
+    assert_hero_button_alone(app, V1_TEMPLATE)
