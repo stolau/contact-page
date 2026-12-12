@@ -1502,8 +1502,11 @@ def test_automatic_layout_is_byte_identical(app):
         assert classes["palvelut"] == "v2-band-media-right"
         assert classes["sijainti"] == "v2-band-media-left"
         for marker in ('role="tablist"', 'role="tabpanel"', "v2-band-wide",
-                       "halves.js", '-label"'):
+                       "halves.js"):
             assert marker not in automatic, (switches_off, marker)
+        # The label's id exists only to name a tab list. Matched as an id
+        # attribute: `-label"` alone also ends class="fact-label".
+        assert not re.search(r'id="[^"]*-label"', automatic), switches_off
 
         set_layout(app, "tietoa", desktop="left")
         set_layout(app, "palvelut", desktop="right")
