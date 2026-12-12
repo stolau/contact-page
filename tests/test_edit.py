@@ -889,3 +889,52 @@ def test_draft_off_changes_preview_not_public(logged_in_admin, app):
     published = app.test_client().get("/").get_data(as_text=True)
     for trace in ("header-contact", "cta-contact", "contact-dialog"):
         assert trace not in published, trace
+
+
+# --- LLM-COP-80: a switched-off element is a draft like any field -----------
+
+
+def test_draft_hidden_changes_preview_not_public(logged_in_admin, app):
+    """LLM-COP-80 acceptance 6 (integration): a switch is saved as a draft.
+    The preview (/muokkaa/esikatselu) loses the element at once, the public
+    page keeps it until Julkaise, and Julkaise makes it public. Planted
+    defect this catches: render_page reading the draft column."""
+    sid = section_row(app, "hero")["id"]
+    title = f'data-section="{sid}" data-field="title"'
+    assert title in logged_in_admin.get("/").get_data(as_text=True)
+
+    payload = hero_payload()
+    payload["hidden"] = ["title"]
+    assert put_draft(logged_in_admin, app, "hero", payload).status_code == 200
+
+    preview = logged_in_admin.get("/muokkaa/esikatselu").get_data(as_text=True)
+    assert title not in preview
+    assert title in logged_in_admin.get("/").get_data(as_text=True)
+
+    assert logged_in_admin.post(
+        "/api/publish", headers=JSON_ACCEPT
+    ).status_code == 200
+    assert title not in logged_in_admin.get("/").get_data(as_text=True)
+
+
+def test_text_kept_when_hidden(logged_in_admin, app):
+    """LLM-COP-80 acceptance 2 (integration): switching an element off and
+    on again through the draft route leaves its stored text as it was, and
+    the preview renders byte-exact what it rendered before. The panel's own
+    half (its switch never touching the text box) is the browser test
+    test_switch_writes_declaration_order."""
+    before = logged_in_admin.get("/muokkaa/esikatselu").get_data(as_text=True)
+
+    payload = hero_payload()
+    payload["hidden"] = ["subtitle"]
+    assert put_draft(logged_in_admin, app, "hero", payload).status_code == 200
+    hidden = logged_in_admin.get("/muokkaa/esikatselu").get_data(as_text=True)
+    assert 'data-field="subtitle"' not in hidden
+    draft = json.loads(section_row(app, "hero")["draft"])
+    assert draft["subtitle"] == SEED_BY_KIND["hero"]["subtitle"]
+
+    payload["hidden"] = []
+    assert put_draft(logged_in_admin, app, "hero", payload).status_code == 200
+    after = logged_in_admin.get("/muokkaa/esikatselu").get_data(as_text=True)
+    assert after == before
+    assert json.loads(section_row(app, "hero")["draft"]) == SEED_BY_KIND["hero"]

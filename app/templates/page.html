@@ -53,51 +53,75 @@
     <span class="portrait-browse">or browse files</span>
     {% endif %}
   </div>
-  <p class="kicker" data-section="{{ sid }}" data-field="kicker">{{ p.kicker }}</p>
-  <h1 class="main-heading" data-section="{{ sid }}" data-field="title">{{ p.title }}</h1>
-  <p class="subtitle" data-section="{{ sid }}" data-field="subtitle">{{ p.subtitle }}</p>
-  <p class="intro desktop-only" data-section="{{ sid }}" data-field="ingress">{{ p.ingress|render_rich }}</p>
-  <p class="intro phone-only" data-section="{{ sid }}" data-field="ingress_mobile">{{ p.ingress_mobile|render_rich }}</p>
+  {# Each element below is drawn only while the owner's switch for it is on
+     (LLM-COP-80): `p|shown(name)` reads this section's own `hidden` list
+     (app/notice.py), so a switched-off element is ABSENT from the document,
+     never `hidden` on it, and its text stays in its field for the day the
+     switch goes back on. That gives up the in-place binding of a hidden
+     element, which is the owner's answer: direct edit shows the page as
+     visitors see it, and the side panel is the switched-off element's
+     editor. A list (facts) is one element. A wrapper whose every child is
+     off is not drawn either, so nothing leaves an empty gap. #}
+  {% if p|shown('kicker') %}<p class="kicker" data-section="{{ sid }}" data-field="kicker">{{ p.kicker }}</p>{% endif %}
+  {% if p|shown('title') %}<h1 class="main-heading" data-section="{{ sid }}" data-field="title">{{ p.title }}</h1>{% endif %}
+  {% if p|shown('subtitle') %}<p class="subtitle" data-section="{{ sid }}" data-field="subtitle">{{ p.subtitle }}</p>{% endif %}
+  {% if p|shown('ingress') %}<p class="intro desktop-only" data-section="{{ sid }}" data-field="ingress">{{ p.ingress|render_rich }}</p>{% endif %}
+  {% if p|shown('ingress_mobile') %}<p class="intro phone-only" data-section="{{ sid }}" data-field="ingress_mobile">{{ p.ingress_mobile|render_rich }}</p>{% endif %}
+  {% if p|shown('facts') %}
   <ul class="fact-cards">
     {% for fact in p.facts %}{{ fact_card(fact) }}{% endfor %}
   </ul>
+  {% endif %}
+  {# The contact button needs the form on AND its own switch on; the form
+     switch still takes all three openers at once (LLM-COP-50). #}
+  {% set contact_drawn = not contact_form_off and p|shown('contact_label') %}
+  {% if contact_drawn or p|shown('services_label') %}
   <div class="cta-row">
-    {% if not contact_form_off %}<button type="button" class="button primary cta-contact" data-section="{{ sid }}" data-field="contact_label">{{ p.contact_label }}</button>{% endif %}
-    <a class="button secondary cta-services" href="#{{ anchors['palvelut'] }}" data-section="{{ sid }}" data-field="services_label">{{ p.services_label }}</a>
+    {% if contact_drawn %}<button type="button" class="button primary cta-contact" data-section="{{ sid }}" data-field="contact_label">{{ p.contact_label }}</button>{% endif %}
+    {% if p|shown('services_label') %}<a class="button secondary cta-services" href="#{{ anchors['palvelut'] }}" data-section="{{ sid }}" data-field="services_label">{{ p.services_label }}</a>{% endif %}
   </div>
-  <p class="credentials" data-section="{{ sid }}" data-field="credentials">{{ p.credentials }}</p>
+  {% endif %}
+  {% if p|shown('credentials') %}<p class="credentials" data-section="{{ sid }}" data-field="credentials">{{ p.credentials }}</p>{% endif %}
 </section>
 {%- endmacro %}
 
 {% macro tietoa(p, sid='') -%}
 <section id="{{ anchors['tietoa'] }}" class="about" data-section="{{ sid }}" data-kind="tietoa">
-  <p class="section-kicker about-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>
+  {# Switched-off elements are absent, as in the hero macro (LLM-COP-80). #}
+  {% if p|shown('section_label') %}<p class="section-kicker about-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
+  {% if p|shown('nostolause') or p|shown('leipäteksti') or p|shown('facts') %}
   <div class="about-columns">
-    <p class="about-lead" data-section="{{ sid }}" data-field="nostolause">{{ p.nostolause }}</p>
-    <div class="about-body" data-section="{{ sid }}" data-field="leipäteksti">{{ p['leipäteksti']|render_rich }}</div>
+    {% if p|shown('nostolause') %}<p class="about-lead" data-section="{{ sid }}" data-field="nostolause">{{ p.nostolause }}</p>{% endif %}
+    {% if p|shown('leipäteksti') %}<div class="about-body" data-section="{{ sid }}" data-field="leipäteksti">{{ p['leipäteksti']|render_rich }}</div>{% endif %}
+    {% if p|shown('facts') %}
     <p class="about-facts">
       {%- for fact in p.facts %}{% if not loop.first %} · {% endif %}
       {%- if fact.label %}<span class="about-fact-label">{{ fact.label }}</span> {% endif -%}
       <span class="about-fact-value">{{ fact.value }}</span>
       {%- endfor -%}
     </p>
+    {% endif %}
   </div>
+  {% endif %}
 </section>
 {%- endmacro %}
 
 {% macro palvelut(p, sid='') -%}
 <section id="{{ anchors['palvelut'] }}" class="services" data-section="{{ sid }}" data-kind="palvelut">
-  <p class="section-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>
+  {% if p|shown('section_label') %}<p class="section-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
+  {% if p|shown('services') %}
   <ul class="service-cards">
     {% for name in p.services %}{{ service_card(name) }}{% endfor %}
   </ul>
-  <a class="all-services" href="#{{ anchors['palvelut'] }}" data-section="{{ sid }}" data-field="more_label">{{ p.more_label }}</a>
+  {% endif %}
+  {% if p|shown('more_label') %}<a class="all-services" href="#{{ anchors['palvelut'] }}" data-section="{{ sid }}" data-field="more_label">{{ p.more_label }}</a>{% endif %}
 </section>
 {%- endmacro %}
 
 {% macro vastaanottoajat(p, sid='') -%}
 <section id="{{ anchors['vastaanottoajat'] }}" class="hours-section" data-section="{{ sid }}" data-kind="vastaanottoajat">
-  <p class="section-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>
+  {% if p|shown('section_label') %}<p class="section-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
+  {% if p|shown('days') %}
   <div class="hours">
     {% for day in p.days %}
     <div class="hours-row">
@@ -106,21 +130,26 @@
     </div>
     {% endfor %}
   </div>
-  <p class="booking-note" data-section="{{ sid }}" data-field="booking_note">{{ p.booking_note }}</p>
+  {% endif %}
+  {% if p|shown('booking_note') %}<p class="booking-note" data-section="{{ sid }}" data-field="booking_note">{{ p.booking_note }}</p>{% endif %}
 </section>
 {%- endmacro %}
 
 {% macro yhteydenotto(p, sid='') -%}
 <section id="{{ anchors['yhteydenotto'] }}" class="contact" data-section="{{ sid }}" data-kind="yhteydenotto">
-  <p class="section-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>
+  {% if p|shown('section_label') %}<p class="section-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
   {# The contact card's four fields (LLM-COP-25). V2's designs draw them;
      V1 has no address describing them, but the V1/V2 binding fence
      (tests/test_page_v2.py) means a field bound in one template is bound in
-     both, so V1 grows the four elements too. Emitted UNCONDITIONALLY, empty
-     or not: a conditional element removes the binding the in-place editor
-     needs, and a migrated store has all four empty. #}
+     both, so V1 grows the four elements too. Emitted whether empty or not:
+     a conditional on the TEXT would remove the binding the in-place editor
+     needs, and a migrated store has all four empty. The one condition is
+     the owner's own switch for each (LLM-COP-80), and the card is not
+     drawn when all four are off and there is no notice. #}
+  {% set notice = p|contact_notice %}
+  {% if notice or p|shown('body') or p|shown('phone') or p|shown('email') or p|shown('caveat') %}
   <div class="contact-copy">
-    <p class="contact-body" data-section="{{ sid }}" data-field="body">{{ p.body }}</p>
+    {% if p|shown('body') %}<p class="contact-body" data-section="{{ sid }}" data-field="body">{{ p.body }}</p>{% endif %}
     {# The availability notice (USR-COP-4), and it IS conditional where its
        four neighbours above are not — the exception to the rule stated
        there, with its own two reasons.
@@ -140,12 +169,12 @@
        search engines index it. "Switched off" has to mean absent from the
        page, not invisible on it — a stale "no appointments" outliving the
        owner's decision is the defect the toggle exists to prevent. #}
-    {% set notice = p|contact_notice %}
     {% if notice %}<p class="contact-notice">{{ notice }}</p>{% endif %}
-    <p class="contact-phone" data-section="{{ sid }}" data-field="phone">{{ p.phone }}</p>
-    <p class="contact-email" data-section="{{ sid }}" data-field="email">{{ p.email }}</p>
-    <p class="contact-caveat" data-section="{{ sid }}" data-field="caveat">{{ p.caveat }}</p>
+    {% if p|shown('phone') %}<p class="contact-phone" data-section="{{ sid }}" data-field="phone">{{ p.phone }}</p>{% endif %}
+    {% if p|shown('email') %}<p class="contact-email" data-section="{{ sid }}" data-field="email">{{ p.email }}</p>{% endif %}
+    {% if p|shown('caveat') %}<p class="contact-caveat" data-section="{{ sid }}" data-field="caveat">{{ p.caveat }}</p>{% endif %}
   </div>
+  {% endif %}
   {# The card's action OPENS THE DIALOG (USR-COP-1). The on-page form is
      gone: the product collects a message in one place, the dialog, so there
      is one form to keep consented, validated and reported. The button keeps
@@ -160,8 +189,9 @@
      while the owner's contact-form switch is off (LLM-COP-50). The test is
      `not contact_form_off`, never an on-polarity name: _section_row.html
      imports this file with the name unbound, and there the buttons must
-     render. #}
-  {% if not contact_form_off %}
+     render. Its own switch (LLM-COP-80) is read off this payload, which
+     the row preview does bind. #}
+  {% if not contact_form_off and p|shown('send_label') %}
   <button type="button" class="button primary cta-contact"
           data-section="{{ sid }}" data-field="send_label">{{ p.send_label }}</button>
   {% endif %}
@@ -170,8 +200,8 @@
 
 {% macro sijainti(p, sid='') -%}
 <section id="{{ anchors['sijainti'] }}" class="location" data-section="{{ sid }}" data-kind="sijainti">
-  <p class="section-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>
-  <p class="address" data-section="{{ sid }}" data-field="address">{{ p.address }}</p>
+  {% if p|shown('section_label') %}<p class="section-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
+  {% if p|shown('address') %}<p class="address" data-section="{{ sid }}" data-field="address">{{ p.address }}</p>{% endif %}
 </section>
 {%- endmacro %}
 
@@ -184,7 +214,11 @@
     <a href="#{{ anchors[section.kind] }}">{{ nav_labels[section.kind] }}</a>
     {% endif %}{% endfor %}
   </nav>
-  {% if not contact_form_off %}<button type="button" class="button primary header-contact desktop-only">Ota yhteyttä</button>{% endif %}
+  {# The header button: the form switch (LLM-COP-50) AND its own switch
+     (LLM-COP-80, site_chrome's header_contact_shown). `is not sameas false`
+     rather than a plain truth test, so the button renders where the name is
+     unbound — _section_row.html imports this file without it. #}
+  {% if not contact_form_off and header_contact_shown is not sameas false %}<button type="button" class="button primary header-contact desktop-only">Ota yhteyttä</button>{% endif %}
   <button type="button" class="menu-toggle phone-only" aria-label="Valikko">&#9776;</button>
 </header>
 

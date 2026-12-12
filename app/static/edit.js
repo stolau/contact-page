@@ -20,6 +20,7 @@
   var LABELS = bootstrap.field_labels;
   var NAMES = bootstrap.section_names;
   var ANCHORS = bootstrap.anchors;
+  var HIDEABLE = bootstrap.hideable;
 
   var form = document.querySelector(".section-form");
   var sectionName = document.querySelector(".section-name");
@@ -212,12 +213,20 @@
   // The controls themselves live in the shared builder (section-form.js),
   // which the wizard draws the same fields with; the panel supplies the
   // open section's schema slice and routes every edit into the debounce.
+  //
+  // The show/hide switches are the panel's alone (LLM-COP-80): it passes
+  // the open kind's HIDEABLE names, and the one name with no text of its
+  // own — the header's Ota yhteyttä button, stored on the hero — gets its
+  // switch-only row from the label here. The wizard passes neither.
   function buildForm() {
+    var kind = sections[current].kind;
     window.createSectionForm(form, {
-      kind: sections[current].kind,
+      kind: kind,
       draft: draft,
       fields: FIELDS,
       labels: LABELS,
+      switches: (HIDEABLE || {})[kind] || [],
+      switchLabels: { header_contact: "Yläpalkin Ota yhteyttä -painike" },
       onChange: scheduleAutosave
     });
   }

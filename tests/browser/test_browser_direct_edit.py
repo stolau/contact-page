@@ -16,6 +16,7 @@ Test 2 below is the one that reads the rendered box.
 
 import json
 
+from app import db as database
 from tests.conftest import section_rows
 
 # The one heading the direct-edit tests type into: hero.title, cap 60
@@ -208,3 +209,40 @@ def test_a_dropped_publish_connection_says_yhteysvirhe_and_stays_put(
         "julkaisu epäonnistui (yhteysvirhe)"
     )
     assert page.evaluate("window.__cop15_not_reloaded") is True
+
+
+def test_an_in_place_save_keeps_the_switched_off_list(page, expect, live_app):
+    """LLM-COP-80 acceptance 7, the browser half: with the kicker switched
+    off in the draft, direct edit shows no kicker (absent, the owner's answer
+    1), and an in-place save of the heading stores the heading AND keeps the
+    `hidden` list and the kicker's text. direct-edit.js saves the whole
+    payload it was handed; the planted defect this catches is it rebuilding
+    the payload from the bound fields only."""
+    conn = database.connect(live_app.config["DATABASE"])
+    try:
+        row = conn.execute(
+            "SELECT id, draft FROM sections WHERE kind = 'hero'"
+        ).fetchone()
+        payload = json.loads(row["draft"])
+        kicker = payload["kicker"]
+        payload["hidden"] = ["kicker"]
+        conn.execute(
+            "UPDATE sections SET draft = ? WHERE id = ?",
+            (json.dumps(payload, ensure_ascii=False), row["id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    open_direct_edit(page, live_app)
+    expect(page.locator(".kicker")).to_have_count(0)
+    page.click(HEADING)
+    page.keyboard.type("X")
+    expect(page.locator(".direct-changes-count")).to_have_text("1")
+    page.click(".direct-tallenna")
+    expect(page.locator(".direct-changes")).to_be_hidden()
+
+    draft = hero_draft(live_app)
+    assert draft["title"] == page.locator(HEADING).text_content()
+    assert draft["hidden"] == ["kicker"]
+    assert draft["kicker"] == kicker

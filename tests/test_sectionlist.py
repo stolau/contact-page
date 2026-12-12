@@ -1897,3 +1897,44 @@ def test_section_list_preview_keeps_both_buttons(logged_in_admin, app):
         assert response.status_code == 200, kind
         fragment = response.get_data(as_text=True)
         assert re.search(r'class="[^"]*\bcta-contact\b[^"]*"', fragment), kind
+
+
+# --- LLM-COP-80: the row preview honours the section's own switches ----------
+
+
+def esikatselu_slice(html):
+    """The preview card's markup: the public macro's output and nothing of
+    the row's head, editor chrome or bootstrap."""
+    start = html.index('<div class="esikatselu-card">')
+    end = html.index('<p class="esikatselu-disclaimer">', start)
+    return html[start:end]
+
+
+def test_section_list_fragment_honours_own_payload(logged_in_admin, app):
+    """LLM-COP-80 acceptance 5 (integration): the ESIKATSELU card draws the
+    hero through page.html's macro with the page-wide names unbound, so the
+    switch must be read off the section's own payload. A hidden hero button
+    is absent from the card, the other stays, and the unbound header flag
+    breaks neither the fragment nor the whole list. Planted defect this
+    catches: the hero macro reading a flat context name instead of
+    `p|shown(...)`, which is unbound here and drops the button for good."""
+    hero = row_id(app, "hero")
+    before = esikatselu_slice(
+        logged_in_admin.get(f"/muokkaa/osiot/rivi/{hero}").get_data(as_text=True)
+    )
+    assert 'data-field="contact_label"' in before
+    assert 'data-field="services_label"' in before
+
+    payload = copy.deepcopy(SEED_BY_KIND["hero"])
+    payload["hidden"] = ["contact_label", "header_contact"]
+    response = logged_in_admin.put(
+        f"/api/sections/{hero}/draft", json=payload, headers=JSON_ACCEPT
+    )
+    assert response.status_code == 200, response.get_data(as_text=True)
+
+    fragment = logged_in_admin.get(f"/muokkaa/osiot/rivi/{hero}")
+    assert fragment.status_code == 200
+    card = esikatselu_slice(fragment.get_data(as_text=True))
+    assert 'data-field="contact_label"' not in card
+    assert 'data-field="services_label"' in card
+    assert logged_in_admin.get("/muokkaa/osiot").status_code == 200
