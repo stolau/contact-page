@@ -431,10 +431,14 @@ body {
 }
 .field-off .field-switch-text { color: #a3401f; }
 /* A switched-off row keeps its text and stays editable; its boxes are drawn
-   dashed and muted so the owner can see the element is not on the page. */
+   dashed and muted so the owner can see the element is not on the page.
+   The .list-row pair is named because `.list-row input` / `.list-row
+   textarea` below are as specific and later, so they would win. */
 .field-off input[type="text"],
 .field-off textarea,
-.field-off .rich-editor {
+.field-off .rich-editor,
+.field-off .list-row input,
+.field-off .list-row textarea {
   border-style: dashed;
   color: var(--muted);
 }

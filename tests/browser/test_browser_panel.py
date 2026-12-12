@@ -1401,6 +1401,16 @@ def test_switch_writes_declaration_order(page, expect, live_app):
     )
     # A list is one element with one switch; no picture row has one.
     expect(field_row(page, "Faktakortit").locator(".field-switch")).to_have_count(1)
+    # Switched off, its items are drawn dashed like every other off row
+    # (LLM-COP-82's list-off design), not by the later .list-row rule.
+    facts = field_row(page, "Faktakortit")
+    facts.locator(".field-switch").click()
+    expect(facts.locator(".field-switch")).to_have_text("Piilossa")
+    assert computed(
+        facts.locator(".list-row textarea").first, "border-top-style"
+    ) == "dashed"
+    facts.locator(".field-switch").click()
+    expect(facts.locator(".field-switch")).to_have_text("Näkyy")
     expect(page.locator(".kuva-row .field-switch")).to_have_count(0)
 
     kicker.locator(".field-switch").click()
