@@ -105,7 +105,10 @@ REFUSED = [
     ("url-tel", "hero", [button("url", "tel:+358401234567")], 1),
     ("contact-with-href", "hero", [button("contact", "https://example.fi")], 1),
     ("email-no-at", "hero", [button("email", "javascript:alert(1)")], 1),
-    ("email-empty", "hero", [button("email", "")], 1),
+    ("email-blank", "hero", [button("email", "   ")], 1),
+    ("url-blank", "hero", [button("url", " \t ")], 1),
+    ("link-blank", "hero", [{"type": "link", "text": "x", "href": " "}], 1),
+    ("section-blank", "hero", [button("section", " ")], 1),
     # A picture whose image is not a str, and other non-text values.
     ("picture-image-int", "hero", [{"type": "picture", "image": 7, "alt": ""}], 1),
     ("picture-image-null", "hero", [
@@ -260,6 +263,43 @@ def test_hrefs_are_stored_as_they_were_checked(app, logged_in_admin):
         "nimi@example.fi",
         "https://example.fi",
     ]
+
+
+def test_an_empty_href_is_kept_as_not_set_yet(app, logged_in_admin):
+    """The owner's answer on this card: a link, and a section, email or url
+    button, whose href is "" saves normally and is kept as "" — the block is
+    not drawn until it is filled (LLM-COP-106). A malformed non-empty href is
+    still refused (test_blocks_validator_refuses)."""
+    blocks = [
+        {"type": "link", "text": "Linkki", "href": ""},
+        button("section", ""),
+        button("email", ""),
+        button("url", ""),
+    ]
+    response = put_blocks(logged_in_admin, app, "hero", blocks)
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert stored_blocks(app, "hero") == blocks
+
+
+def test_the_muokkaa_bootstrap_carries_the_block_vocabulary(logged_in_admin):
+    """The panel (LLM-COP-107) reads block_types, elements and default_order
+    from the /muokkaa bootstrap, where edit.js reads it (script#bootstrap);
+    each is app/blocks.py's value after a JSON round trip, and a button's
+    targets travel as its target's choices."""
+    html = logged_in_admin.get("/muokkaa").get_data(as_text=True)
+    marker = '<script id="bootstrap" type="application/json">'
+    start = html.index(marker) + len(marker)
+    bootstrap = json.loads(html[start : html.index("</script>", start)])
+
+    def round_trip(value):
+        return json.loads(json.dumps(value))
+
+    assert bootstrap["block_types"] == round_trip(BLOCK_TYPES)
+    assert bootstrap["elements"] == round_trip(ELEMENTS)
+    assert bootstrap["default_order"] == round_trip(DEFAULT_ORDER)
+    assert bootstrap["block_types"]["button"]["target"]["choices"] == list(
+        BUTTON_TARGETS
+    )
 
 
 def test_a_deleted_element_keeps_its_own_text(app, logged_in_admin):

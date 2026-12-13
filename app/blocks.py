@@ -30,7 +30,10 @@ to the panel, and the templates draw what it allows.
 from .fields import ANCHORS, HIDEABLE
 from .sanitize import _safe_href, sanitize_rich
 
-# Where a button leads (LLM-COP-101, Q3), and what its href then holds:
+# Where a button leads (LLM-COP-101, Q3), and what its href then holds. A
+# section, email or url button whose href is "" is kept as "not set yet" (the
+# owner's answer on LLM-COP-105): the section saves, and the page does not
+# draw the button until it is filled. A non-empty href must pass its rule.
 #   contact  ""            opens the contact dialog; no href
 #   section  an ANCHORS key  the page builds "#<anchor>" at render
 #   phone    the number as typed; app/telephone.py's tel_href decides at
@@ -46,7 +49,8 @@ BUTTON_TARGETS = ("contact", "section", "phone", "email", "url")
 #   rich     a str, reduced by sanitize_rich
 #   element  a name from ELEMENTS[kind], at most once per list
 #   target   one of "choices", which is BUTTON_TARGETS
-#   href     a link's href: anything _safe_href accepts, stored normalized
+#   href     a link's href: "" (not set yet) or anything _safe_href accepts,
+#            stored normalized
 #   by_target  a button's href, whose rule is its target's (see _button_href)
 #   list     a list of str, at most "cap" items
 BLOCK_TYPES = {
@@ -84,8 +88,10 @@ ELEMENTS = {
 
 # Today's order of each kind's elements, as app/templates/page.html's
 # built-in macro draws them — the list the panel writes on the first edit of
-# an untouched section, so that edit changes only what the owner changed
-# (LLM-COP-101, decision 4). Every element, each once
+# an untouched section, so on V1 that edit changes only what the owner
+# changed (LLM-COP-101, decision 4); V2 draws yhteydenotto's caveat and send
+# button before phone and email, and its edited contact card is redrawn in
+# one column in this order (Q4). Every element, each once
 # (tests/test_blocks.py holds it to the template).
 DEFAULT_ORDER = {
     "hero": (
@@ -141,6 +147,10 @@ def _button_href(target, href):
     """The clean href for a button with this target, or None to refuse."""
     if target == "contact":
         return href if href == "" else None
+    if href == "":
+        # Not set yet: kept, and not drawn (see BUTTON_TARGETS). Phone takes
+        # any text anyway.
+        return href
     if target == "section":
         return href if href in ANCHORS else None
     if target == "phone":
@@ -177,6 +187,9 @@ def _validate_value(descriptor, value):
     if kind == "rich":
         return sanitize_rich(value), None
     if kind == "href":
+        if value == "":
+            # Not set yet, as for a button (see BUTTON_TARGETS).
+            return value, None
         safe = _safe_href(value)
         return (safe, None) if safe is not None else (None, _ERROR_HREF)
     if "cap" in descriptor and len(value) > descriptor["cap"]:
