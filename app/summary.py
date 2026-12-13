@@ -23,6 +23,15 @@ app/templates/page.html:97-102 renders no map.
 from .fields import FIELDS
 
 
+def _zero(field_type):
+    # A fresh [] per call, never one shared object.
+    if field_type == "list":
+        return []
+    if field_type == "blocks":
+        return None
+    return ""
+
+
 def blank_payload(kind):
     """The empty payload for a kind: every declared field at its zero value.
 
@@ -31,9 +40,13 @@ def blank_payload(kind):
     macros dereference raises UndefinedError when the row's preview card
     renders it, and a new section's card renders before anyone has typed
     a character into it.
+
+    `blocks` is None, not "": null is the built-in layout (app/blocks.py),
+    and it is what the seed and _migration_19 store, so a fresh section
+    still compares equal to its blank payload (app/sectionlist.py).
     """
     return {
-        name: [] if descriptor["type"] == "list" else ""
+        name: _zero(descriptor["type"])
         for name, descriptor in FIELDS[kind].items()
     }
 

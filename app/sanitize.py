@@ -9,7 +9,8 @@ dropped except a[href], and that href must pass _safe_href — an <a> whose
 href does not is dropped like any other disallowed tag, its text kept.
 Validation walks app.fields.FIELDS — the one schema — and rebuilds the
 payload in declaration order so a no-op save stays byte-identical to the
-stored draft.
+stored draft. A `blocks` field is handed to app/blocks.py's validate_blocks,
+which uses this module's _safe_href and sanitize_rich on what a block holds.
 """
 
 import html
@@ -182,6 +183,16 @@ def validate_payload(kind, payload):
                 errors[name] = _ERROR_TEXT
             else:
                 clean[name] = sanitize_rich(value)
+        elif descriptor["type"] == "blocks":
+            # Imported here, not at the top: app/blocks.py imports this
+            # module's _safe_href and sanitize_rich.
+            from .blocks import validate_blocks
+
+            blocks, error = validate_blocks(kind, value)
+            if error:
+                errors[name] = error
+            else:
+                clean[name] = blocks
         else:  # list
             if not isinstance(value, list):
                 errors[name] = _ERROR_LIST

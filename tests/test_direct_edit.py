@@ -765,6 +765,18 @@ for _kind in ("tietoa", "palvelut", "vastaanottoajat", "sijainti"):
     for _key, _reason in _LAYOUT_EXCLUSIONS.items():
         EXCLUDED_SCALARS[(_kind, _key)] = _reason
 
+# LLM-COP-105's `blocks`, on every kind: not a scalar the page binds at all.
+for _kind in ("hero", "tietoa", "palvelut", "vastaanottoajat", "yhteydenotto",
+              "sijainti"):
+    EXCLUDED_SCALARS[(_kind, "blocks")] = (
+        "not text — it is null or the section's list of blocks"
+        " (app/blocks.py), which says which elements are drawn and in what"
+        " order. No element's text is ever its value, so there is nothing"
+        " for the in-place editor to bind; a field block's own text stays in"
+        " its own, bound key. No FIELD_LABELS entry: the panel's block list"
+        " (LLM-COP-107) is its editor."
+    )
+
 # 51 scalars across the six kinds: LLM-COP-25's ten, LLM-COP-30's two,
 # USR-COP-2's two, USR-COP-4's two and LLM-COP-28's twelve. EXACTLY ONE OF
 # THE TWO COUNTS BELOW MOVES — the excluded one — and the bound one does not.
@@ -834,8 +846,9 @@ BOUND_SCALAR_COUNT = 23
 # LLM-COP-69 excluded yhteydenotto.form_off, so EXCLUDED_SCALAR_COUNT moved
 # by one and BOUND_SCALAR_COUNT did not: no template binds the flag.
 # LLM-COP-89 excluded the two layout keys on the four split kinds, so it
-# moved by eight, and again no template binds them.
-EXCLUDED_SCALAR_COUNT = 37
+# moved by eight, and again no template binds them. LLM-COP-105 excluded
+# `blocks` on all six kinds, so it moved by six, and no template binds it.
+EXCLUDED_SCALAR_COUNT = 43
 
 
 def test_every_scalar_field_is_bound_or_excluded(direct_html):

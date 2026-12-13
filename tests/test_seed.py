@@ -159,7 +159,7 @@ def test_hero_carries_the_site_wide_keys_last(conn):
         "SELECT published FROM sections WHERE kind = 'hero'"
     ).fetchone()
     payload = json.loads(published)
-    assert list(payload)[-10:] == [
+    assert list(payload)[-11:] == [
         "brand",
         "page_title",
         "footer",
@@ -171,6 +171,8 @@ def test_hero_carries_the_site_wide_keys_last(conn):
         "color_accent",
         # LLM-COP-83's switched-off elements, appended last on every kind.
         "hidden",
+        # LLM-COP-105's blocks, appended last on every kind after that.
+        "blocks",
     ]
     assert all(payload[key].strip() for key in ("brand", "page_title", "footer"))
     # style is the one site-wide key seeded EMPTY: "" means "no style
@@ -263,14 +265,16 @@ def test_every_editorial_band_seeds_its_picture_empty(conn):
         # DECLARATION and this one pins what was actually written to the
         # store: a seed that carried them in another order would rewrite the
         # row and flip the badge on the owner's first save.
-        # LLM-COP-83's `hidden` and LLM-COP-89's two layout keys follow.
-        assert list(json.loads(published))[-6:] == [
+        # LLM-COP-83's `hidden`, LLM-COP-89's two layout keys and
+        # LLM-COP-105's blocks follow.
+        assert list(json.loads(published))[-7:] == [
             "image",
             "image_alt",
             "image_shape",
             "hidden",
             "layout_desktop",
             "layout_phone",
+            "blocks",
         ], kind
 
 
@@ -308,19 +312,20 @@ def test_the_seed_leaves_the_contact_form_on(conn):
     for column, text in (("published", published), ("draft", draft)):
         payload = json.loads(text)
         assert payload["form_off"] == "", column
-        assert list(payload)[-4:] == [
+        assert list(payload)[-5:] == [
             "notice_text",
             "notice_on",
             "form_off",
             "hidden",
+            "blocks",
         ], column
 
 
 def test_the_seed_switches_no_element_off(conn):
     """LLM-COP-83: every kind is seeded with `hidden` [], in both columns, so
     a fresh site draws every element it drew before the switch existed. It
-    is the last key, or followed only by LLM-COP-89's two layout keys, both
-    "" (today's look), on the four split kinds. Planted defect this catches:
+    is followed only by LLM-COP-89's two layout keys, both "" (today's
+    look), on the four split kinds, and then by LLM-COP-105's blocks. Planted defect this catches:
     a seed that names an element, which takes it off a fresh page."""
     seed_if_empty(conn)
     rows = conn.execute("SELECT kind, published, draft FROM sections").fetchall()
@@ -330,12 +335,13 @@ def test_the_seed_switches_no_element_off(conn):
             payload = json.loads(text)
             assert payload["hidden"] == [], (kind, column)
             if kind in ("tietoa", "palvelut", "vastaanottoajat", "sijainti"):
-                assert list(payload)[-3:] == [
+                assert list(payload)[-4:] == [
                     "hidden",
                     "layout_desktop",
                     "layout_phone",
+                    "blocks",
                 ], (kind, column)
                 assert payload["layout_desktop"] == "", (kind, column)
                 assert payload["layout_phone"] == "", (kind, column)
             else:
-                assert list(payload)[-1] == "hidden", (kind, column)
+                assert list(payload)[-2:] == ["hidden", "blocks"], (kind, column)
