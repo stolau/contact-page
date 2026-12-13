@@ -7,6 +7,9 @@ Each kind maps field name -> descriptor:
                                            the first untrusted write path)
   {"type": "list", "item": "plain"}        list of plain strings
   {"type": "list", "item": {k: "plain"}}   list of objects with the given plain keys
+  {"type": "blocks"}                       the section's blocks: null, or a list
+                                           of typed blocks app/blocks.py declares
+                                           and validates (LLM-COP-105)
 
 No field type is restated anywhere else; the seed and the editors read this.
 
@@ -123,6 +126,12 @@ FIELDS = {
         # it raw. No FIELD_LABELS entry: the generated form must not draw a
         # list editor for it.
         "hidden": {"type": "list", "item": "plain"},
+        # LLM-COP-105 (back end of LLM-COP-101): this section's blocks, null
+        # for the built-in layout or the owner's list, declared and validated
+        # in app/blocks.py. Every kind carries it, appended last by the
+        # ordering rule above, and each kind's entry below points here. No
+        # FIELD_LABELS entry: the generated form must not draw it.
+        "blocks": {"type": "blocks"},
     },
     "tietoa": {
         "nostolause": {"type": "plain"},
@@ -174,6 +183,8 @@ FIELDS = {
         # button rows edit them, and a generated text box must not.
         "layout_desktop": {"type": "plain"},
         "layout_phone": {"type": "plain"},
+        # LLM-COP-105: the section's blocks — see hero.blocks.
+        "blocks": {"type": "blocks"},
     },
     "palvelut": {
         "services": {"type": "list", "item": "plain"},
@@ -191,6 +202,8 @@ FIELDS = {
         # LLM-COP-89: PC and phone layout — see tietoa.layout_desktop.
         "layout_desktop": {"type": "plain"},
         "layout_phone": {"type": "plain"},
+        # LLM-COP-105: the section's blocks — see hero.blocks.
+        "blocks": {"type": "blocks"},
     },
     "vastaanottoajat": {
         "days": {"type": "list", "item": {"label": "plain", "hours": "plain"}},
@@ -205,6 +218,8 @@ FIELDS = {
         # LLM-COP-89: PC and phone layout — see tietoa.layout_desktop.
         "layout_desktop": {"type": "plain"},
         "layout_phone": {"type": "plain"},
+        # LLM-COP-105: the section's blocks — see hero.blocks.
+        "blocks": {"type": "blocks"},
     },
     "yhteydenotto": {
         "name_label": {"type": "plain"},
@@ -241,6 +256,8 @@ FIELDS = {
         "form_off": {"type": "plain"},
         # LLM-COP-83: switched-off elements — see hero.hidden.
         "hidden": {"type": "list", "item": "plain"},
+        # LLM-COP-105: the section's blocks — see hero.blocks.
+        "blocks": {"type": "blocks"},
     },
     "sijainti": {
         "address": {"type": "plain"},
@@ -254,6 +271,8 @@ FIELDS = {
         # LLM-COP-89: PC and phone layout — see tietoa.layout_desktop.
         "layout_desktop": {"type": "plain"},
         "layout_phone": {"type": "plain"},
+        # LLM-COP-105: the section's blocks — see hero.blocks.
+        "blocks": {"type": "blocks"},
     },
 }
 

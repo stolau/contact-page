@@ -15,6 +15,7 @@ from flask import Blueprint, current_app, jsonify, render_template, request
 
 from . import auth
 from . import db as database
+from .blocks import BLOCK_TYPES, DEFAULT_ORDER, ELEMENTS
 from .fields import (
     ANCHORS,
     FIELD_LABELS,
@@ -83,6 +84,14 @@ def muokkaa():
         # Which elements of each kind the owner may switch off (LLM-COP-83),
         # from its one declaration in app/fields.py.
         "hideable": HIDEABLE,
+        # The block vocabulary (LLM-COP-105), from its one declaration in
+        # app/blocks.py: each type's keys and caps (a button's target
+        # carries BUTTON_TARGETS as its choices), the element names a field
+        # block may name, and each kind's built-in order, which the panel
+        # writes on the first edit of an untouched (null) section.
+        "block_types": BLOCK_TYPES,
+        "elements": ELEMENTS,
+        "default_order": DEFAULT_ORDER,
     }
     return render_template(
         "edit.html",

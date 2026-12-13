@@ -150,6 +150,7 @@ NEW_FIELD_TAILS = {
         # LLM-COP-83: the switched-off elements list, appended last on every
         # kind of this table for the reason every tail in it is appended.
         "hidden",
+        "blocks",  # LLM-COP-105, the section's blocks
     ],
     "tietoa": [
         "nostolause",
@@ -169,6 +170,7 @@ NEW_FIELD_TAILS = {
         "hidden",  # LLM-COP-83, see hero
         "layout_desktop",  # LLM-COP-89, the split layout
         "layout_phone",
+        "blocks",  # LLM-COP-105, the section's blocks
     ],
     "palvelut": [
         "services",
@@ -187,6 +189,7 @@ NEW_FIELD_TAILS = {
         "hidden",  # LLM-COP-83, see hero
         "layout_desktop",  # LLM-COP-89, the split layout
         "layout_phone",
+        "blocks",  # LLM-COP-105, the section's blocks
     ],
     "vastaanottoajat": [
         "days",
@@ -205,6 +208,7 @@ NEW_FIELD_TAILS = {
         "hidden",  # LLM-COP-83, see hero
         "layout_desktop",  # LLM-COP-89, the split layout
         "layout_phone",
+        "blocks",  # LLM-COP-105, the section's blocks
     ],
     "yhteydenotto": [
         "name_label",
@@ -228,6 +232,7 @@ NEW_FIELD_TAILS = {
         # for the same reason.
         "form_off",
         "hidden",  # LLM-COP-83, see hero
+        "blocks",  # LLM-COP-105, the section's blocks
     ],
     "sijainti": [
         "address",
@@ -245,6 +250,7 @@ NEW_FIELD_TAILS = {
         "hidden",  # LLM-COP-83, see hero
         "layout_desktop",  # LLM-COP-89, the split layout
         "layout_phone",
+        "blocks",  # LLM-COP-105, the section's blocks
     ],
 }
 
@@ -338,7 +344,11 @@ def test_hideable_names_are_fields():
                 continue
             assert name in FIELDS[kind], (kind, name)
         assert not set(names) & NOT_HIDEABLE, kind
-        tail = ["hidden"] + (LAYOUT_KEYS if kind in SPLIT_KINDS else [])
+        tail = (
+            ["hidden"]
+            + (LAYOUT_KEYS if kind in SPLIT_KINDS else [])
+            + ["blocks"]  # LLM-COP-105
+        )
         assert list(FIELDS[kind])[-len(tail):] == tail, kind
         assert FIELDS[kind]["hidden"] == {"type": "list", "item": "plain"}, kind
         assert "hidden" not in FIELD_LABELS[kind], kind
@@ -359,7 +369,8 @@ def test_layout_keys_close_the_four_kinds():
     generated form never draws a text box for them. Planted defect this
     catches: a label added for layout_desktop."""
     for kind in SPLIT_KINDS:
-        assert list(FIELDS[kind])[-3:] == ["hidden"] + LAYOUT_KEYS, kind
+        # Followed only by LLM-COP-105's blocks.
+        assert list(FIELDS[kind])[-4:] == ["hidden"] + LAYOUT_KEYS + ["blocks"], kind
         for key in LAYOUT_KEYS:
             assert FIELDS[kind][key] == {"type": "plain"}, (kind, key)
     for kind in ("hero", "yhteydenotto"):
@@ -432,5 +443,8 @@ def test_every_seeded_key_is_declared_with_matching_shape(kind, payload):
                     for item_key, item_value in item.items():
                         assert item_shape[item_key] == "plain"
                         assert isinstance(item_value, str)
+        elif kind_of_field == "blocks":
+            # LLM-COP-105: null, the built-in layout, is the seed's value.
+            assert value is None, f"{kind}.{key} seed value is not null"
         else:
             pytest.fail(f"{kind}.{key} has unknown type {kind_of_field!r}")

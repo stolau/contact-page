@@ -340,11 +340,21 @@ SPLIT_KINDS = ("tietoa", "palvelut", "vastaanottoajat", "sijainti")
 LAYOUT_KEYS = ["layout_desktop", "layout_phone"]
 
 
+def before_19(kind):
+    """The keys a kind holds before LLM-COP-105's migration 19: the declared
+    schema minus `blocks`, which that migration appends to every kind. The
+    trim is asserted, not assumed."""
+    declared = list(FIELDS[kind])
+    assert declared[-1] == "blocks", kind
+    return declared[:-1]
+
+
 def before_18(kind):
     """The keys a kind holds before LLM-COP-89's migration 18: the declared
     schema minus the two layout keys on the four split kinds, the whole
-    schema on hero and yhteydenotto. The trim is asserted, not assumed."""
-    declared = list(FIELDS[kind])
+    schema on hero and yhteydenotto (minus migration 19's blocks after it,
+    through before_19). The trim is asserted, not assumed."""
+    declared = before_19(kind)
     if kind not in SPLIT_KINDS:
         assert not set(LAYOUT_KEYS) & set(declared), kind
         return declared
@@ -742,7 +752,7 @@ def test_the_frozen_v6_install_upgrades_with_every_badge_unchanged(tmp_path):
     database.migrate(conn)
 
     (version,) = conn.execute("PRAGMA user_version").fetchone()
-    assert version == len(database.MIGRATIONS) == 18
+    assert version == len(database.MIGRATIONS) == 19
     stored = rows_by_kind(conn)
     for kind, row in stored.items():
         assert badge(row["state"], row["draft"], row["published"]) == (
@@ -803,6 +813,10 @@ def test_the_frozen_v6_install_upgrades_with_every_badge_unchanged(tmp_path):
         payload = json.loads(stored[kind]["draft"])
         assert payload["layout_desktop"] == "", kind
         assert payload["layout_phone"] == "", kind
+    # And once more for LLM-COP-105's migration 19, the newest link: every
+    # kind, the hidden sijainti row included, gained a null `blocks`.
+    for kind, row in stored.items():
+        assert json.loads(row["draft"])["blocks"] is None, kind
     conn.close()
 
 
@@ -1395,8 +1409,10 @@ def test_migration_12_is_idempotent(tmp_path):
     # second pass matching it would be true of a migration that does nothing
     # at all. migrate() runs the whole chain, so the expectation is the last
     # splice for this kind — migration 16's since LLM-COP-69, migration 17's
-    # since LLM-COP-83.
-    assert first["yhteydenotto"][3] == MIGRATED_17_YHTEYDENOTTO
+    # since LLM-COP-83, migration 19's since LLM-COP-105.
+    assert first["yhteydenotto"][3] == (
+        MIGRATED_17_YHTEYDENOTTO[:-1] + MIGRATION_19_SUFFIX
+    )
 
     database._migration_12(conn)
 
@@ -1525,8 +1541,9 @@ def test_migration_9_is_idempotent(tmp_path):
     # The first pass really did reach the hero — otherwise a second pass
     # matching it would be true of a migration that does nothing at all.
     # migrate() runs the whole chain, so the expectation is the LAST splice
-    # (USR-COP-2's until LLM-COP-83's), not migration 9's own.
-    assert first["hero"][3] == MIGRATED_17_HERO_DRAFT
+    # (USR-COP-2's until LLM-COP-83's, LLM-COP-105's migration 19 since),
+    # not migration 9's own.
+    assert first["hero"][3] == MIGRATED_17_HERO_DRAFT[:-1] + MIGRATION_19_SUFFIX
 
     database._migration_9(conn)
 
@@ -2190,6 +2207,177 @@ def test_migration_18_appends_layout_keys_to_the_split_rows_byte_for_byte(
     conn.close()
 
 
+# --- LLM-COP-105's migration 19: each section's blocks ----------------------
+#
+# `blocks` null appended before the closing brace of every payload of every
+# kind, with json.dumps' own separator — a splice, never a round trip.
+MIGRATION_19_SUFFIX = ', "blocks": null}'
+
+
+def upgraded_to_18(path, rows=FROZEN_V6_ROWS):
+    """The frozen install brought to the state migration 19 finds it in:
+    upgraded_to_14 and then MIGRATIONS[14:18] — migrations 15 through 18 —
+    called directly and in order, and user_version stamped 18, so
+    _migration_19 is the only thing that has not run yet."""
+    conn = upgraded_to_14(path, rows)
+    for migration in database.MIGRATIONS[14:18]:
+        migration(conn)
+    conn.execute("PRAGMA user_version = 18")
+    conn.commit()
+    return conn
+
+
+def test_migration_19_appends_null_by_splice(tmp_path):
+    """LLM-COP-105's migration over the real stored text.
+
+    Every non-NULL column of every kind must be its own pre-migration text
+    with `, "blocks": null` before the closing brace — a pure string
+    transform, so ensure_ascii, sort_keys or a changed separator shows up as
+    a diff, and so does a default list in place of null. One
+    previous_published is planted from its own published text, so that
+    column's branch runs on real bytes too; a NULL one stays NULL. Every
+    badge is still FROZEN_BADGES', and a second run moves no byte.
+    """
+    conn = upgraded_to_18(tmp_path / "nineteen.sqlite3")
+    conn.execute(
+        "UPDATE sections SET previous_published = published"
+        " WHERE kind = 'palvelut'"
+    )
+    conn.commit()
+    before = rows_by_kind(conn)
+    # The precondition: the two chains are where migration 17 left them.
+    assert before["hero"]["draft"] == MIGRATED_17_HERO_DRAFT
+    assert before["yhteydenotto"]["draft"] == MIGRATED_17_YHTEYDENOTTO
+
+    database._migration_19(conn)
+
+    stored = rows_by_kind(conn)
+    assert set(stored) == set(FIELDS)
+    checked = 0
+    for kind, row in stored.items():
+        for column in ("draft", "published", "previous_published"):
+            old = before[kind][column]
+            if old is None:
+                assert row[column] is None, (kind, column)
+                continue
+            assert row[column] == old[:-1] + MIGRATION_19_SUFFIX, (kind, column)
+            checked += 1
+        assert badge(row["state"], row["draft"], row["published"]) == (
+            FROZEN_BADGES[kind]
+        ), kind
+    # 6 drafts + 6 published + the one planted previous_published.
+    assert checked == 13
+
+    database._migration_19(conn)
+
+    assert {kind: tuple(row) for kind, row in rows_by_kind(conn).items()} == {
+        kind: tuple(row) for kind, row in stored.items()
+    }
+    conn.close()
+
+
+# What an owner's install holds besides the frozen rows: switched-off
+# elements, split layouts and a notice that is on. Written into draft AND
+# published alike, so each row's draft == published relation (and with it its
+# badge) stays what the frozen artifact had.
+OWNERS_SETTINGS = {
+    "hero": {"hidden": ["subtitle", "header_contact"]},
+    "tietoa": {
+        "hidden": ["facts"],
+        "layout_desktop": "right",
+        "layout_phone": "tabs",
+    },
+    "palvelut": {"hidden": ["more_label"], "layout_desktop": "full"},
+    "vastaanottoajat": {"layout_phone": "tabs"},
+    "yhteydenotto": {
+        "hidden": ["caveat"],
+        "notice_text": "Lomalla 1.–7.7., vastaan viesteihin sen jälkeen",
+        "notice_on": "on",
+    },
+}
+
+
+def test_migration_19_keeps_every_published_page_byte_identical(
+    tmp_path, monkeypatch
+):
+    """The owner's live site must not change by a byte until they edit.
+
+    The frozen install is carried to user_version 18 and given hidden
+    elements, layouts and a notice; the public page is served in both styles
+    from that store by the real app with migration 19 held back. Then
+    create_app runs the real upgrade, and the same two pages must come back
+    byte for byte, with every badge FROZEN_BADGES', draft == published
+    exactly where it held, and every stored column ending in a null blocks.
+    """
+    instance = tmp_path / "instance"
+    instance.mkdir()
+    store = instance / "site.sqlite3"
+    conn = upgraded_to_18(store)
+    for kind, settings in OWNERS_SETTINGS.items():
+        row = conn.execute(
+            "SELECT id, draft, published FROM sections WHERE kind = ?", (kind,)
+        ).fetchone()
+        for column in ("draft", "published"):
+            payload = json.loads(row[column])
+            payload.update(settings)
+            conn.execute(
+                f"UPDATE sections SET {column} = ? WHERE id = ?",
+                (json.dumps(payload, ensure_ascii=False), row["id"]),
+            )
+    conn.commit()
+    conn.close()
+
+    def serve_both():
+        pages = {}
+        for style in ("", "v2"):
+            set_published_style(store, style)
+            app = create_app(instance_path=str(instance))
+            response = app.test_client().get("/")
+            assert response.status_code == 200, style
+            pages[style] = response.get_data(as_text=True)
+        set_published_style(store, "")
+        return pages
+
+    def stored_state():
+        conn = database.connect(str(store))
+        try:
+            (version,) = conn.execute("PRAGMA user_version").fetchone()
+            return version, rows_by_kind(conn)
+        finally:
+            conn.close()
+
+    with monkeypatch.context() as held_back:
+        held_back.setattr(database, "MIGRATIONS", database.MIGRATIONS[:18])
+        before = serve_both()
+    version, rows_before = stored_state()
+    assert version == 18
+    assert "blocks" not in json.loads(rows_before["hero"]["published"])
+
+    after = serve_both()  # create_app migrates the store it opens: the upgrade
+
+    version, rows_after = stored_state()
+    assert version == len(database.MIGRATIONS) == 19
+    assert after[""] == before[""]
+    assert after["v2"] == before["v2"]
+    # Not vacuous: the two styles are different pages, and the owner's
+    # settings are on both of them.
+    assert after["v2"] != after[""]
+    for page in after.values():
+        assert "Lomalla 1.–7.7." in page
+        assert "Ammattinimike · lisätieto" not in page  # hero.subtitle is off
+    for kind, row in rows_after.items():
+        assert badge(row["state"], row["draft"], row["published"]) == (
+            FROZEN_BADGES[kind]
+        ), kind
+        assert (row["draft"] == row["published"]) == (
+            rows_before[kind]["draft"] == rows_before[kind]["published"]
+        ), kind
+        for column in ("draft", "published"):
+            payload = json.loads(row[column])
+            assert list(payload)[-1] == "blocks", (kind, column)
+            assert payload["blocks"] is None, (kind, column)
+
+
 def test_the_upgraded_install_still_renders_the_section_labels(tmp_path):
     """The claim an existing owner cares about: the upgrade does not blank
     their kickers.
@@ -2295,8 +2483,9 @@ def test_the_upgraded_install_is_idempotent(tmp_path):
     # for the same reason: migrate() now runs 7, 8 AND 9, so the expectation
     # is the third splice. USR-COP-2 moved it on a third time, and the reason
     # has not changed: migrate() now runs 11 as well, so the expectation is
-    # the fourth splice. LLM-COP-83's migration 17 is the fifth.
-    assert before["hero"][3] == MIGRATED_17_HERO_DRAFT
+    # the fourth splice. LLM-COP-83's migration 17 is the fifth, and
+    # LLM-COP-105's migration 19 the sixth.
+    assert before["hero"][3] == MIGRATED_17_HERO_DRAFT[:-1] + MIGRATION_19_SUFFIX
 
     database._migration_7(conn)
 
