@@ -81,6 +81,11 @@ SEED_SECTIONS = [
             # by-value comparison behaves as for every other key, and a
             # fresh install draws every element it drew before.
             "hidden": [],
+            # The section's blocks (LLM-COP-105): null, the built-in layout
+            # (app/blocks.py) — what blank_payload gives, so
+            # app/sectionlist.py's by-value comparison behaves as for every
+            # other key, and the page draws what it drew before.
+            "blocks": None,
         },
     ),
     (
@@ -145,6 +150,7 @@ SEED_SECTIONS = [
             # reason image_shape is "" above: blank_payload equality.
             "layout_desktop": "",
             "layout_phone": "",
+            "blocks": None,
         },
     ),
     (
@@ -167,6 +173,7 @@ SEED_SECTIONS = [
             "hidden": [],
             "layout_desktop": "",
             "layout_phone": "",
+            "blocks": None,
         },
     ),
     (
@@ -188,6 +195,7 @@ SEED_SECTIONS = [
             "hidden": [],
             "layout_desktop": "",
             "layout_phone": "",
+            "blocks": None,
         },
     ),
     (
@@ -227,6 +235,7 @@ SEED_SECTIONS = [
             # was; only "off" turns the visitor form off.
             "form_off": "",
             "hidden": [],
+            "blocks": None,
         },
     ),
     (
@@ -241,6 +250,7 @@ SEED_SECTIONS = [
             "hidden": [],
             "layout_desktop": "",
             "layout_phone": "",
+            "blocks": None,
         },
     ),
 ]
