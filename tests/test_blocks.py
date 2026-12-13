@@ -105,6 +105,7 @@ REFUSED = [
     ("url-tel", "hero", [button("url", "tel:+358401234567")], 1),
     ("contact-with-href", "hero", [button("contact", "https://example.fi")], 1),
     ("email-no-at", "hero", [button("email", "javascript:alert(1)")], 1),
+    ("email-no-at-plain", "hero", [button("email", "ei-osoite")], 1),
     ("email-blank", "hero", [button("email", "   ")], 1),
     ("url-blank", "hero", [button("url", " \t ")], 1),
     ("link-blank", "hero", [{"type": "link", "text": "x", "href": " "}], 1),
@@ -278,7 +279,11 @@ def test_an_empty_href_is_kept_as_not_set_yet(app, logged_in_admin):
     ]
     response = put_blocks(logged_in_admin, app, "hero", blocks)
     assert response.status_code == 200, response.get_data(as_text=True)
-    assert stored_blocks(app, "hero") == blocks
+    expected = copy.deepcopy(SEED_BY_KIND["hero"])
+    expected["blocks"] = blocks
+    assert row_of(app, "hero")["draft"] == json.dumps(
+        expected, ensure_ascii=False
+    )
 
 
 def test_the_muokkaa_bootstrap_carries_the_block_vocabulary(logged_in_admin):
