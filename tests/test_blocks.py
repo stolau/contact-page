@@ -358,7 +358,7 @@ def test_default_order_matches_templates(app):
 
     drawn = {}
     for match in re.finditer(
-        r'<section [^>]*data-kind="([a-z]+)">(.*?)</section>', html, re.S
+        r'<section [^>]*data-kind="([a-z]+)">(.*?)</section>', html, re.DOTALL
     ):
         kind, body = match.groups()
         drawn[kind] = tuple(
