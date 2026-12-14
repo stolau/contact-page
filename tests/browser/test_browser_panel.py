@@ -2305,7 +2305,8 @@ def test_saving_note_shows_while_a_write_is_on_the_wire(page, expect, live_app):
     note = page.locator(".saving-note")
     expect(note).to_be_visible()
     expect(note).to_have_text("Tallennetaan…")
-    assert computed(note, "display") == "inline-flex"
+    # inline-flex, blockified to flex as an item of the footer's flex row.
+    assert computed(note, "display") == "flex"
     assert computed(note, "background-color", "::before") == "rgb(163, 64, 31)"
     expect(page.locator(".draft-saved-note")).to_be_hidden()
     for _ in range(50):
