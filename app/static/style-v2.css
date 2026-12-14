@@ -776,7 +776,8 @@ h1, h2 { font-family: var(--v2-serif); color: var(--v2-ink); font-weight: 400; }
 .v2-contact-card .v2-block-text { color: #c3d5e3; }
 .v2-contact-card .v2-block-list { grid-template-columns: minmax(0, 1fr); }
 .v2-contact-card .v2-block-list li { color: #eaf2f8; border-left-color: var(--v2-rust-edge-navy); }
-.v2-contact-card .v2-block-link { color: var(--v2-rust-fg-navy); }
+.v2-contact-card .v2-block-link,
+.v2-contact-card .v2-block-text a { color: var(--v2-rust-fg-navy); }
 .v2-contact-card .v2-block-email a { color: #dce7f0; }
 .v2-contact-card .v2-block-picture { max-width: 40rem; }
 /* An edited contact card with nothing left in it is not drawn (the accepted

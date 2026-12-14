@@ -355,13 +355,16 @@ def ring_on(fills, grounds):
 # member of its skin's tuple, re-verified rule by rule in that change.
 #
 # V1: --paper and --card. Enumerated by elimination, not by assumption —
-# `grep -n background app/static/style.css` answers 22 declarations. Minus
+# `grep -n background app/static/style.css` answers 23 declarations. Minus
 # the ELEVEN that resolve to `var(--card)` or `var(--paper)`, minus the five
 # `none` and the one `transparent`, minus the four owner-role grounds
-# (`var(--accent)` twice, `var(--accent-dark)`, `var(--header-bg)`), exactly
-# ONE is left: :353, the login dialog's rgba(34,51,59,0.55) scrim, which
-# carries no text at all. 11 + 5 + 1 + 4 + 1 == 22, so the recipe can be
-# re-checked against that one grep.
+# (`var(--accent)` twice, `var(--accent-dark)`, `var(--header-bg)`), TWO are
+# left: the login dialog's rgba(34,51,59,0.55) scrim, which carries no text
+# at all, and .block-card's var(--ink), the dark card an edited contact
+# section draws its blocks on (LLM-COP-106). No accent is drawn as text on
+# that card: its text and every link on it are --paper or --line, and a
+# filled button on it takes a --paper ring (style.css, .block-card). 11 + 5 +
+# 1 + 4 + 2 == 23, so the recipe can be re-checked against that one grep.
 V1_SURFACES = ("#faf7f2", "#ffffff")
 
 # V2: --v2-page, --v2-card and --v2-tint. The same elimination, run against
@@ -684,7 +687,8 @@ ROLE_TOKENS = {
         "accent_fg": "--accent-fg",
         "accent_edge": "--accent-edge",
         "rings": (
-            # Every .button.primary in this skin except the header's. Six
+            # Every .button.primary in this skin except the header's and
+            # the one an edited contact section draws on .block-card. Six
             # sites, all on a surface of V1_SURFACES: the hero .cta-contact
             # (page.html:65) and the yhteydenotto section's .cta-contact
             # (page.html:159), both of which walk to body's --paper because
@@ -692,7 +696,11 @@ ROLE_TOKENS = {
             # background; .cd-submit and .login-submit on --card; and
             # direct-edit's .direct-julkaise, which sits in
             # .direct-publishbar (direct-edit.css:270, NOT the topbar) on
-            # that rule's var(--card).
+            # that rule's var(--card). The card's opener (LLM-COP-106) sits
+            # on --ink, which is not an owner role, so its boundary is a
+            # fixed --paper ring in style.css rather than a row here: a row
+            # would add a declaration to the block this function writes for
+            # every owner who chose a colour, edited section or not.
             ("--accent-ring", V1_SURFACES),
             # .site-header .button.primary (page.html:180), whose ground is
             # --header-bg (style.css:125) — main_bg, the owner's own colour,
@@ -701,10 +709,12 @@ ROLE_TOKENS = {
         ),
         # THE DARK GROUNDS (LLM-COP-45): rows of (edge token, ink token,
         # grounds) for a .button.secondary that is painted on a dark card
-        # rather than on one of `surfaces`. V1 HAS NO DARK CARD — its
-        # contact section is a light band — so this table is empty, and an
-        # empty table is the code saying so rather than an omission. It also
-        # keeps V1's rendered block byte-identical to what it was.
+        # rather than on one of `surfaces`. V1's one dark card is
+        # .block-card (LLM-COP-106), on an edited contact section, and no
+        # secondary button on it reads a derived token: style.css draws it
+        # in --paper, edge and label, so this table is empty, and an empty
+        # table is the code saying so rather than an omission. It also keeps
+        # V1's rendered block byte-identical to what it was.
         "darks": (),
     },
     "v2": {

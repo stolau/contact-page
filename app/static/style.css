@@ -454,8 +454,14 @@ main section { padding: 3.5rem 3rem; max-width: 1100px; margin: 0 auto; }
 /* An edited contact section's column sits on a dark card (the accepted
    contact-blocks design, the owner's decision on LLM-COP-106); the untouched
    section keeps the page ground. The card is --ink, the page's darkest
-   token, with --paper and --line as its inks, so it follows the owner's
-   palette rather than a fixed navy. */
+   token, with --paper and --line as its inks. Neither is an owner role
+   (app/palette.py), so every ink on the card clears it whatever colour the
+   owner picks: each link on it, a rich-text one included, is --paper
+   rather than the accent (--accent-fg is walked against the light surfaces
+   only), and a filled button keeps its accent fill but takes a --paper ring
+   as its boundary, where --accent-ring was derived for a light ground. A
+   palette ring row for this ground would have added a declaration to the
+   owner's <style> block on every page, edited or not. */
 .block-card {
   background: var(--ink);
   color: var(--paper);
@@ -463,13 +469,13 @@ main section { padding: 3.5rem 3rem; max-width: 1100px; margin: 0 auto; }
   padding: 2rem 2.4rem 0.8rem;
 }
 .block-card .block-heading,
-.block-card .block-reach-value,
-.block-card .block-link,
+.block-card a:not(.button),
 .block-card .contact-caveat { color: var(--paper); }
 .block-card .block-caption { color: var(--line); }
 .block-card .block-reach-value { font-weight: normal; font-size: 1.35rem; text-decoration: none; }
 .block-card .block-list { border-top-color: var(--muted); }
 .block-card .button.secondary { color: var(--paper); border-color: var(--paper); }
+.block-card .button.primary { box-shadow: 0 0 0 1px var(--paper); }
 @media (max-width: 720px) {
   .block-reach { gap: 0 1.6rem; }
   .block-card { padding: 1.4rem 1.2rem 0.4rem; }

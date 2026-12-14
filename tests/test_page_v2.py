@@ -28,6 +28,7 @@ says.
 import json
 import re
 from html import parser as html_parser
+from pathlib import Path
 
 import pytest
 from flask import render_template, render_template_string
@@ -42,6 +43,7 @@ from tests.conftest import (
     assert_absent_from_app,
     edit_published_payload,
 )
+from tests.test_direct_edit_css import _declarations, _rules
 
 # LLM-COP-32's fences ask the same questions of both skins, so the three
 # instruments are imported rather than retyped — a second copy of
@@ -2147,6 +2149,7 @@ EMPTY_BLOCKS = [
     {"type": "heading", "text": " "},
     {"type": "text", "text": "<p></p>"},
     {"type": "list", "items": []},
+    {"type": "list", "items": ["", " "]},
     {"type": "button", "text": "", "target": "url", "href": "https://example.fi/"},
     {"type": "button", "text": "Soita nyt", "target": "phone", "href": ""},
     {"type": "link", "text": "", "href": "https://example.fi/"},
@@ -2173,6 +2176,57 @@ def assert_empty_block_draws_nothing(app, template):
 
 def test_empty_block_draws_nothing(app):
     """V2. Planted defects this catches, one per family: the heading drawn
-    without its text test; the list drawn with no item; the phone button
-    drawn with an empty href; the phone block drawn with no number."""
+    without its text test; the list drawn with no item; the list's blank
+    items kept (`block['items']|list` for the trim-and-drop); the phone
+    button drawn with an empty href; the phone block drawn with no number."""
     assert_empty_block_draws_nothing(app, V2_TEMPLATE)
+
+
+# The inks of the dark contact card, per skin: the rule each stylesheet must
+# carry so that a link — a rich-text one included — and the filled opener are
+# not drawn in an accent walked for the light surfaces (LLM-COP-106).
+CARD_INKS = {
+    V1_TEMPLATE: ("style.css", "block-card", [
+        (".block-card a:not(.button)", "color", "var(--paper)"),
+        (".block-card .button.primary", "box-shadow", "0 0 0 1px var(--paper)"),
+    ]),
+    V2_TEMPLATE: ("style-v2.css", "v2-contact-card", [
+        (".v2-contact-card .v2-block-text a", "color", "var(--v2-rust-fg-navy)"),
+        (".v2-contact-card .button.primary", "box-shadow",
+         "0 0 0 1px var(--v2-rust-ring-navy)"),
+    ]),
+}
+
+
+def assert_card_inks(app, template):
+    """An edited contact section in its default order, plus a text block
+    holding a link, draws the link and the filled send button on the card;
+    and the stylesheet paints both for the card's ground."""
+    sheet, card_class, expected = CARD_INKS[template]
+    set_blocks(app, "yhteydenotto", [
+        {"type": "text", "text": '<p>Lue <a href="https://example.fi/">ohjeet</a> ensin.</p>'},
+    ] + [field(n) for n in DEFAULT_ORDER["yhteydenotto"]])
+    markup = band_markup(render_public(app, template), "yhteydenotto")
+    seen = set()
+    for tag, attrs, above in parse(markup):
+        on_card = any(card_class in a.get("class", "").split() for a in above)
+        if tag == "a" and attrs.get("href") == "https://example.fi/":
+            assert on_card
+            seen.add("link")
+        if attrs.get("data-field") == "send_label":
+            assert on_card and "primary" in attrs["class"].split()
+            seen.add("send")
+    assert seen == {"link", "send"}, seen
+
+    rules = _rules((Path(app.static_folder) / sheet).read_text(encoding="utf-8"))
+    for selector, prop, value in expected:
+        found = [v for at, selectors, body in rules if not at and selector in selectors
+                 for p, v in _declarations(body) if p == prop]
+        assert found and found[-1] == value, (selector, found)
+
+
+def test_contact_card_inks_on_its_dark_ground(app):
+    """V2: a link inside a text block on the navy card takes the navy-walked
+    ink. Planted defect this catches: the `.v2-contact-card .v2-block-text a`
+    selector dropped, which leaves it --v2-rust-fg at 2.2:1."""
+    assert_card_inks(app, V2_TEMPLATE)

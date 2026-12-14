@@ -32,6 +32,7 @@ from tests.test_page_v2 import (
     V1_TEMPLATE,
     assert_blocks_render_in_stored_order,
     assert_button_block_href_per_target,
+    assert_card_inks,
     assert_contact_button_block_absent_when_form_off,
     assert_deleted_element_absent_but_kept,
     assert_empty_block_draws_nothing,
@@ -1176,8 +1177,9 @@ def test_section_row_preview_renders_block_mode(app, logged_in_admin):
 
 def test_empty_block_draws_nothing(app):
     """V1. Planted defects this catches, one per family: the heading drawn
-    without its text test; the list drawn with no item; the email caption
-    drawn over nothing."""
+    without its text test; the list drawn with no item; the list's blank
+    items kept (`block['items']|list` for the trim-and-drop); the email
+    caption drawn over nothing."""
     assert_empty_block_draws_nothing(app, V1_TEMPLATE)
 
 
@@ -1201,3 +1203,12 @@ def test_edited_contact_section_draws_its_blocks_on_the_card(app):
     assert "Puhelin" in card and "Sähköposti" in card
     assert markup.index('data-field="section_label"') < markup.index("block-card")
     assert "block-card" not in band_markup(html, "palvelut")
+
+
+def test_contact_card_inks_on_its_dark_ground(app):
+    """V1: on the edited contact section's dark card every link, a rich-text
+    one included, is --paper and the filled send button has a --paper ring.
+    Planted defects this catches: the link rule narrowed back to .block-link
+    (a rich-text link at 2.17:1); the ring rule dropped (the accent fill at
+    2.17:1 with a transparent ring)."""
+    assert_card_inks(app, V1_TEMPLATE)
