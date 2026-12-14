@@ -14,6 +14,7 @@ fires by accident, and advanced explicitly where a timer is the subject.
 import json
 import re
 
+from app.images import MESSAGES
 from app.seed import SEED_SECTIONS
 from tests.browser.conftest import (
     V2_STYLESHEET,
@@ -1960,3 +1961,106 @@ def test_refusal_after_a_switch_marks_no_row_of_the_new_section(page, expect, li
     expect(page.locator(".save-failed-note")).to_be_visible()
     expect(page.locator(".block-row-error")).to_have_count(0)
     expect(page.locator(".block-error-text")).to_have_count(0)
+
+
+def test_picture_block_upload_stores_its_reference(page, expect, live_app):
+    """LLM-COP-116 (covers LLM-COP-107): a picture block's upload writes the
+    stored reference onto that block — `block.image = result.ref;` then
+    `edited();` (blocks-panel.js), through edit.js uploadImage answering
+    {ref}. The row names the picked file and the preview draws the picture.
+    A refused upload shows the server's message in the row and writes
+    nothing: the block keeps the image it had, "" on a fresh row and the
+    digest after a good upload. The save right after the upload is the
+    upload's own, with no other edit, so a dropped edited() has nothing to
+    ride on. Plants: the image assignment dropped; edited() dropped;
+    uploadImage answering {ref: data.digest}."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    add_after(page, "title", "Kuva")
+    row = block_row(page, "picture")
+    expect(row).to_have_attribute("data-index", "2")
+    autosave_now(page)
+    assert hero_draft(live_app)["blocks"][2]["type"] == "picture"
+    assert hero_draft(live_app)["blocks"][2]["image"] == ""
+
+    picker = row.locator(".block-picture-input")
+    not_an_image = {
+        "name": "muistio.txt", "mimeType": "text/plain", "buffer": b"ei kuva\n",
+    }
+    with page.expect_response("**/api/kuvat") as refused:
+        picker.set_input_files(not_an_image)
+    assert refused.value.status == 415
+    expect(row.locator(".block-picture-error")).to_have_text(MESSAGES["format"])
+    expect(row.locator(".block-picture-name")).to_have_text("Ei kuvaa")
+
+    with page.expect_response("**/api/kuvat") as uploaded:
+        picker.set_input_files(
+            {"name": "vastaanotto.png", "mimeType": "image/png", "buffer": png_bytes()}
+        )
+    assert uploaded.value.status == 200
+    digest = uploaded.value.json()["ref"]
+    assert re.fullmatch(r"[0-9a-f]{64}", digest), digest
+    expect(row.locator(".block-picture-name")).to_have_text("vastaanotto.png")
+    expect(row.locator(".block-picture-error")).to_have_text("")
+    autosave_now(page)
+    assert hero_draft(live_app)["blocks"][2]["image"] == digest
+    expect(
+        page.frame_locator(".preview").locator("img.block-picture")
+    ).to_have_attribute("src", re.compile(digest))
+
+    # A second refusal leaves the stored picture alone; the alt text's
+    # save carries the block as the panel holds it.
+    with page.expect_response("**/api/kuvat") as refused:
+        picker.set_input_files(not_an_image)
+    expect(row.locator(".block-picture-error")).to_have_text(MESSAGES["format"])
+    expect(row.locator(".block-picture-name")).to_have_text("vastaanotto.png")
+    row.locator("input[type=text]").fill("Vastaanottohuone")
+    autosave_now(page)
+    block = hero_draft(live_app)["blocks"][2]
+    assert block["image"] == digest
+    assert block["alt"] == "Vastaanottohuone"
+
+
+# The input types whose presence decides implicit submission: a form with
+# exactly one of them, and no submit button, submits on Enter in it.
+IMPLICIT_SUBMIT_COUNT = """() => [...document.querySelectorAll('.section-form input')]
+    .filter(i => ['text', 'search', 'url', 'tel', 'email', 'password', 'date',
+                  'month', 'week', 'time', 'datetime-local', 'number'].includes(i.type))
+    .length"""
+
+
+def test_enter_in_the_only_text_box_keeps_the_edit(page, expect, live_app):
+    """LLM-COP-116 (covers LLM-COP-107): the section form's submit listener
+    (edit.js, `event.preventDefault();`) is what keeps Enter from reloading
+    /muokkaa once a section is emptied down to one text box — the case the
+    comment above it names. Sijainti with its two rows deleted leaves only
+    Muut asetukset's Kuvan tekstivastine; the count is asserted so a later
+    field cannot quietly turn this into a two-box form that never submits.
+    A window marker set before the key press must survive it, and the
+    pending autosave must still land. Plant: the submit listener removed."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    open_named_section(page, expect, "Sijainti")
+    block_row(page, "section_label").locator(".block-delete").click()
+    block_row(page, "address").locator(".block-delete").click()
+    expect(page.locator(".block-list .block-row")).to_have_count(0)
+    assert page.evaluate(IMPLICIT_SUBMIT_COUNT) == 1
+    expect(page.locator(".section-form button[type=submit]")).to_have_count(0)
+
+    navigations = []
+    page.on(
+        "framenavigated",
+        lambda frame: navigations.append(frame.url) if frame == page.main_frame else None,
+    )
+    page.evaluate("() => { window.__enterMarker = 'sama sivu'; }")
+    box = panel_input(page, "Kuvan tekstivastine")
+    box.fill("Vastaanoton ovi")
+    box.press("Enter")
+    assert navigations == []
+    assert page.evaluate("() => window.__enterMarker") == "sama sivu"
+
+    autosave_now(page)
+    assert navigations == []
+    draft = section_draft(live_app, "sijainti")
+    assert draft["image_alt"] == "Vastaanoton ovi"
+    assert stored_names(draft["blocks"]) == []
