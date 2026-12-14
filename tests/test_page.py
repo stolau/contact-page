@@ -1221,7 +1221,10 @@ def test_link_block_stands_on_its_own_line(app):
     send button, are written with no whitespace between them
     (app/templates/_blocks.html), so the link block's box must be
     block-level or they run together ("EnsimmäinenToinen"). Planted defect
-    this catches: `.block-link` back to `display: inline-block`."""
+    this catches: `.block-link` back to `display: inline-block`. And a
+    table box ignores the hero's text-align, so the hero centres its link
+    blocks with auto side margins. Planted defect this catches: the
+    `.hero .block-link` rule deleted (hero links flush left)."""
     set_blocks(app, "palvelut", [
         {"type": "link", "text": "Ensimmäinen", "href": "https://example.fi/1"},
         {"type": "link", "text": "Toinen", "href": "https://example.fi/2"},
@@ -1232,3 +1235,6 @@ def test_link_block_stands_on_its_own_line(app):
     display = [v for at, selectors, body in rules if not at and ".block-link" in selectors
                for p, v in _declarations(body) if p == "display"]
     assert display and display[-1] in ("block", "table", "flex", "grid"), display
+    hero = dict(p_v for at, selectors, body in rules if not at and ".hero .block-link" in selectors
+                for p_v in _declarations(body))
+    assert hero.get("margin-left") == "auto" and hero.get("margin-right") == "auto", hero
