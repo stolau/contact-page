@@ -2,7 +2,8 @@
  *
  * The panel form is drawn by the shared schema-driven form builder
  * (section-form.js) from the bootstrapped field schema (app/fields.py)
- * — no per-section form is hand-built here. Drafts autosave through the
+ * — no per-section form is hand-built here; each section's blocks are
+ * listed by blocks-panel.js (LLM-COP-107). Drafts autosave through the
  * shared debounce (autosave.js) after the last change; Tallenna saves at
  * once; Peruuta restores the last-saved draft; Julkaise publishes every
  * dirty section. The preview iframe renders /muokkaa/esikatselu (the
@@ -21,8 +22,19 @@
   var NAMES = bootstrap.section_names;
   var ANCHORS = bootstrap.anchors;
   var HIDEABLE = bootstrap.hideable;
+  var BLOCK_TYPES = bootstrap.block_types;
+  var ELEMENTS = bootstrap.elements;
+  var DEFAULT_ORDER = bootstrap.default_order;
 
   var form = document.querySelector(".section-form");
+  var blockList = document.querySelector(".block-list");
+  var muutFields = document.querySelector(".muut-asetukset-fields");
+  // Nothing in the form submits: every control writes the draft. An emptied
+  // section can leave one text box in it, and Enter in a form's only text
+  // box submits it — a reload that would drop the pending autosave.
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();
+  });
   var sectionName = document.querySelector(".section-name");
   var sectionPosition = document.querySelector(".section-position");
   // The picture rows are NOT queried here: there are THREE of them now —
@@ -41,6 +53,7 @@
   var savedNote = document.querySelector(".draft-saved-note");
   var savedTime = document.querySelector(".saved-time");
   var peruutaNote = document.querySelector(".peruuta-note");
+  var saveFailedNote = document.querySelector(".save-failed-note");
   var previewFrame = document.querySelector(".preview-frame");
   var preview = document.querySelector(".preview");
   var panelTabs = document.querySelectorAll(".panel-tab[data-tab]");
@@ -54,6 +67,7 @@
   var lastSaved = null; // the payload as last saved (or loaded)
   var saveInFlight = null; // the last save()'s PUT, until it settles
   var peruutaTimer = null;
+  var blocksPanel = null; // the open section's block list (LLM-COP-107)
 
   function deepCopy(value) {
     return JSON.parse(JSON.stringify(value));
@@ -100,15 +114,39 @@
     autosave.schedule();
   }
 
-  function showErrors(errors) {
+  // A refusal of one block names it, "lohko <n>: <reason>" with n from 1
+  // (app/blocks.py): that row is marked with the reason, and every other
+  // message goes to the box at the top of the form as before. The footer
+  // says the save failed either way (LLM-COP-107).
+  var BLOCK_ERROR = /^lohko (\d+): (.*)$/;
+
+  // `section` is the one whose save failed: its row is marked, and its box
+  // filled, only while it is still the open one — a refusal that settles
+  // after a switch must not mark the newly opened section's rows. The chip
+  // shows either way: a save did fail.
+  function showErrors(errors, section) {
+    savedNote.hidden = true;
+    saveFailedNote.hidden = false;
+    if (section && section !== sections[current]) return;
+    var names = Object.keys(errors);
+    var match = BLOCK_ERROR.exec(errors.blocks || "");
+    if (match && blocksPanel && blocksPanel.markError(Number(match[1]) - 1, match[2])) {
+      names = names.filter(function (name) {
+        return name !== "blocks";
+      });
+    }
     var box = form.querySelector(".form-errors");
+    if (!names.length) {
+      if (box) box.remove();
+      return;
+    }
     if (!box) {
       box = document.createElement("div");
       box.className = "form-errors";
       form.insertBefore(box, form.firstChild);
     }
     var kind = sections[current].kind;
-    box.textContent = Object.keys(errors)
+    box.textContent = names
       .map(function (name) {
         return (labelFor(kind, name) || name) + ": " + errors[name];
       })
@@ -118,6 +156,8 @@
   function clearErrors() {
     var box = form.querySelector(".form-errors");
     if (box) box.remove();
+    if (blocksPanel) blocksPanel.clearError();
+    saveFailedNote.hidden = true;
   }
 
   function showSavedNote(savedAt) {
@@ -153,7 +193,7 @@
       }
       return response.json().then(function (data) {
         if (!response.ok) {
-          showErrors(data.errors || {});
+          showErrors(data.errors || {}, section);
           return;
         }
         // The section may have been switched while the PUT was in
@@ -219,16 +259,62 @@
   // the open kind's HIDEABLE names, and the one name with no text of its
   // own — the header's Ota yhteyttä button, stored on the hero — gets its
   // switch-only row from the label here. The wizard passes neither.
+  //
+  // Since LLM-COP-107 the form is two mounts: the block list
+  // (blocks-panel.js), whose built-in rows the builder draws one element at
+  // a time, and under Muut asetukset the builder again, with every labelled
+  // field no element row edits and the header button's switch.
   function buildForm() {
     var kind = sections[current].kind;
-    window.createSectionForm(form, {
+    var switches = (HIDEABLE || {})[kind] || [];
+    var switchLabels = { header_contact: "Yläpalkin Ota yhteyttä -painike" };
+    blocksPanel = window.createBlocksPanel(blockList, {
       kind: kind,
       draft: draft,
       fields: FIELDS,
       labels: LABELS,
-      switches: (HIDEABLE || {})[kind] || [],
-      switchLabels: { header_contact: "Yläpalkin Ota yhteyttä -painike" },
+      switches: switches,
+      blockTypes: BLOCK_TYPES,
+      elements: ELEMENTS,
+      defaultOrder: DEFAULT_ORDER,
+      sectionNames: NAMES,
+      uploadImage: uploadImage,
       onChange: scheduleAutosave
+    });
+    window.createSectionForm(muutFields, {
+      kind: kind,
+      draft: draft,
+      fields: FIELDS,
+      labels: LABELS,
+      only: window.createBlocksPanel.otherFields(
+        kind, FIELDS, LABELS, ELEMENTS, switches
+      ),
+      switches: switches,
+      switchLabels: switchLabels,
+      onChange: scheduleAutosave
+    });
+  }
+
+  // A picture block's upload (LLM-COP-107): the picture rows' request
+  // below, answering {ref} or {error} instead of writing a field.
+  function uploadImage(file) {
+    var body = new FormData();
+    body.append("kuva", file);
+    return fetch("/api/kuvat", {
+      method: "POST",
+      headers: { "Accept": "application/json" },
+      body: body
+    }).then(function (response) {
+      if (response.status === 401) {
+        window.location = "/yllapito";
+        return null;
+      }
+      return response.json().then(function (data) {
+        if (!response.ok) {
+          return { error: data.error || "Kuvan lähetys epäonnistui." };
+        }
+        return { ref: data.ref };
+      });
     });
   }
 
