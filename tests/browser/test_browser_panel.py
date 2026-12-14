@@ -1836,6 +1836,8 @@ def test_inserted_link_without_address_saves_quietly(page, expect, live_app):
     add_after(page, "title", "Linkki")
     link = block_row(page, "link")
     link.locator("input[type=text]").first.fill("Ajanvaraus")
+    # Not marked while it waits for the save either.
+    expect(link).not_to_have_class(re.compile("block-row-error"))
     response = autosave_now(page)
     assert response.status == 200
     assert hero_draft(live_app)["blocks"][2] == {
