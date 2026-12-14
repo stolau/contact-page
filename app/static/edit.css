@@ -824,6 +824,8 @@ body {
   background: #f1ede6;
 }
 .block-row-dragging > * { visibility: hidden; }
+/* A block on its way to another section: dimmed, and inert until the answer. */
+.block-row-moving { opacity: 0.55; }
 .block-insert-line {
   position: absolute;
   left: 0;

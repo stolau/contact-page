@@ -255,6 +255,9 @@
     // row but the pinned label, in display order, with its stored index.
     var dragging = null;
     var movableRows = [];
+    // The blocks on their way to another section: their rows are inert until
+    // the host's answer, so nothing typed into one is left behind.
+    var movingBlocks = [];
 
     // The list the rows stand for: the stored one, or, untouched, the
     // default one — drawn, never written until the list is first changed.
@@ -361,6 +364,28 @@
       return wrap;
     }
 
+    // Hand a block to the host's move. Its row takes no input until the
+    // answer; then the list is drawn again — without the block on success,
+    // with it, editable again, on a refusal.
+    function moveOut(index, targetIndex) {
+      var block = list()[index];
+      movingBlocks.push(block);
+      var row = mount.querySelector('.block-row[data-index="' + index + '"]');
+      if (row) markMoving(row);
+      function release() {
+        movingBlocks = movingBlocks.filter(function (other) {
+          return other !== block;
+        });
+        draw();
+      }
+      Promise.resolve(options.moveOut(index, targetIndex)).then(release, release);
+    }
+
+    function markMoving(row) {
+      row.inert = true;
+      row.classList.add("block-row-moving");
+    }
+
     /* -- the Siirrä menu (LLM-COP-120): the keyboard and touch way to move
           an added block to another section; it lands last there -- */
 
@@ -378,7 +403,7 @@
       options.otherSections().forEach(function (target) {
         var item = actionButton("block-move-target", "", function () {
           closeMoveMenu();
-          options.moveOut(index, target.index);
+          moveOut(index, target.index);
         });
         item.dataset.section = String(target.index);
         item.appendChild(el("span", "block-move-name", target.name));
@@ -619,7 +644,7 @@
       if (cancelled) return;
       if (target) {
         // A built-in row's release over another section writes nothing.
-        if (crosses(drag.block)) options.moveOut(drag.index, target.index);
+        if (crosses(drag.block)) moveOut(drag.index, target.index);
         return;
       }
       if (drag.gap === null || drag.gap === drag.index || drag.gap === drag.index + 1) return;
@@ -1027,6 +1052,7 @@
           newRow(row, block, index, neighbours);
         }
         if (neighbours) movableRows.push({ row: row, index: index });
+        if (movingBlocks.indexOf(block) !== -1) markMoving(row);
         mount.appendChild(row);
         // A pill between this row and the next inserts before the next; the
         // last one inserts after this row.

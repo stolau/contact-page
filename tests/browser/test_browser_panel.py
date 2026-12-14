@@ -2519,9 +2519,10 @@ def test_switch_away_during_a_move_keeps_one_copy(page, expect, live_app):
 
 
 def test_second_move_waits_for_the_first(page, expect, live_app):
-    """LLM-COP-120 review: a second Siirrä pressed while the first move
-    waits for the autosave moves nothing more — the block lands in one
-    section. Plant: moveToSection not waiting for a move in flight."""
+    """LLM-COP-120 review: while a move waits for the autosave, its row is
+    inert, so no second Siirrä can send the block elsewhere — it lands in
+    one section. Plant: the moving row left editable (the second Siirrä
+    goes out, and the block lands in two sections)."""
     page.goto(f"{live_app.base_url}/muokkaa")
     freeze_clock(page)
     added_link(page, expect, "Ajanvaraus")
@@ -2540,8 +2541,14 @@ def test_second_move_waits_for_the_first(page, expect, live_app):
     assert held
     block_row(page, "link").locator(".block-siirra").click()
     page.locator(".block-move-target", has_text="Palvelut").click()
-    block_row(page, "link").locator(".block-siirra").click()
-    page.locator(".block-move-target", has_text="Sijainti").click()
+    siirra = block_row(page, "link").locator(".block-siirra")
+    assert not siirra.evaluate("b => { b.focus(); return document.activeElement === b; }")
+    # A press that reaches it anyway (a script, an assistive tool) moves
+    # nothing more: the second move waits for the first and finds no block.
+    siirra.evaluate("b => b.click()")
+    second = page.locator(".block-move-target", has_text="Sijainti")
+    if second.count():
+        second.evaluate("b => b.click()")
     with page.expect_response("**/api/sections/drafts") as moved:
         held[0].continue_()
     assert moved.value.status == 200
@@ -2594,18 +2601,19 @@ def test_leaving_waits_for_a_move(page, expect, live_app):
 
 def test_save_after_a_failed_move_still_saves(page, expect, live_app):
     """LLM-COP-120 review: a save pressed while a move is on the wire still
-    goes when the move's request fails with no answer, and the chip says
-    the move failed. Plant: the chained save run only on success."""
+    goes when the move's request fails with no answer. Plant (both guards
+    at once, since either alone keeps this green): the chained save run
+    only on success, and the failed move request not caught."""
     page.goto(f"{live_app.base_url}/muokkaa")
     freeze_clock(page)
     added_link(page, expect, "Ajanvaraus")
     held = hold_move(page)
-    block_row(page, "link").locator("input[type=text]").first.fill("Muutettu")
+    block_row(page, "subtitle").locator(".block-up").click()
     page.click(".tallenna-button")
     with page.expect_response("**/api/sections/*/draft") as saved:
         held[0].abort()
     assert saved.value.status == 200
-    assert hero_draft(live_app)["blocks"][-1]["text"] == "Muutettu"
+    assert stored_names(hero_draft(live_app)["blocks"])[:3] == ["kicker", "subtitle", "title"]
     assert link_count(live_app) == 1
     expect(block_row(page, "link")).to_have_count(1)
 
@@ -2669,6 +2677,95 @@ def test_ulkoasu_write_waits_for_a_move_into_the_hero(page, expect, live_app):
     assert hero["style"] == "v1"
     assert stored_names(hero["blocks"])[-1] == "link"
     assert link_count(live_app) == 1
+
+def wait_for(page, items):
+    for _ in range(250):
+        if items:
+            return
+        page.wait_for_timeout(20)
+    raise AssertionError("nothing arrived")
+
+
+def test_julkaise_waits_for_the_save_a_move_held_back(page, expect, live_app):
+    """LLM-COP-120 review 2 (r2_c): a hero edit saved while the move is on
+    the wire, then Julkaise: the publish waits for that save too, so the
+    page goes public in the order the owner left it. Plant: writesSettled
+    waiting for the move only."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    held = hold_move(page)
+    block_row(page, "subtitle").locator(".block-up").click()
+    page.click(".tallenna-button")
+    saves = []
+    page.route("**/api/sections/*/draft", lambda route: saves.append(route))
+    posts = []
+    page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
+    page.click(".julkaise-button")
+    held[0].continue_()
+    wait_for(page, saves)
+    assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
+    assert not any(u.endswith("/api/publish") for u in posts)
+    with page.expect_response("**/api/publish"):
+        saves[0].continue_()
+    published = stored_names(json.loads(hero_row(live_app)["published"])["blocks"])
+    assert published == stored_names(hero_draft(live_app)["blocks"])
+    assert published[:3] == ["kicker", "subtitle", "title"]
+    assert "link" not in published
+
+
+def test_leaving_waits_for_the_save_a_move_held_back(page, expect, live_app):
+    """LLM-COP-120 review 2 (r2_d): a hero edit saved while the move is on
+    the wire, then Osiot in the admin strip: the page leaves once both have
+    landed, instead of doing nothing. Plant: writesSettled waiting for the
+    move only."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    held = hold_move(page)
+    block_row(page, "subtitle").locator(".block-up").click()
+    page.click(".tallenna-button")
+    page.locator(".admin-nav a", has_text="Osiot").click()
+    held[0].continue_()
+    page.wait_for_url(f"{live_app.base_url}/muokkaa/osiot")
+    assert stored_names(hero_draft(live_app)["blocks"])[:3] == ["kicker", "subtitle", "title"]
+    assert link_count(live_app) == 1
+
+
+def test_moving_block_takes_no_edit_until_the_answer(page, expect, live_app):
+    """LLM-COP-120 review 2 (r2_e): while its move is on the wire the
+    block's row is dimmed and inert, so nothing can be typed into a copy
+    that is about to leave; a refused move gives the row back editable.
+    Plant: the moving row left editable (the typing is lost in both
+    sections)."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    held = hold_move(page)
+    row = block_row(page, "link")
+    expect(row).to_have_class(re.compile("block-row-moving"))
+    assert computed(row, "opacity") == "0.55"
+    field = row.locator("input[type=text]").first
+    assert not field.evaluate("i => { i.focus(); return document.activeElement === i; }")
+    with page.expect_response("**/api/sections/drafts"):
+        held[0].continue_()
+    expect(block_row(page, "link")).to_have_count(0)
+    assert section_draft(live_app, "palvelut")["blocks"][-1]["text"] == "Ajanvaraus"
+    assert link_count(live_app) == 1
+
+    # Refused: the row comes back, editable.
+    open_named_section(page, expect, "Palvelut")
+    page.unroute("**/api/sections/drafts")
+    page.route("**/api/sections/drafts", lambda route: route.abort())
+    block_row(page, "link").locator(".block-siirra").click()
+    page.locator(".block-move-target", has_text="Sijainti").click()
+    expect(page.locator(".save-failed-note")).to_be_visible()
+    back = block_row(page, "link")
+    expect(back).not_to_have_class(re.compile("block-row-moving"))
+    back.locator("input[type=text]").first.fill("Muutettu")
+    autosave_now(page)
+    assert section_draft(live_app, "palvelut")["blocks"][-1]["text"] == "Muutettu"
+
 
 def test_picture_block_upload_stores_its_reference(page, expect, live_app):
     """LLM-COP-116 (covers LLM-COP-107): a picture block's upload writes the

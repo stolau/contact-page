@@ -347,10 +347,22 @@
   }
 
   // What Julkaise, the admin strip and the Ulkoasu writes wait for: the
-  // debounced save if one is queued, else a move between sections, else the
-  // last write on the wire.
+  // debounced save if one is queued, else a move between sections and the
+  // save it held back, else the last write on the wire.
+  //
+  // After a move, the save it held back (one pressed while it was on the
+  // wire) is the last write: save() chains it on the move before anything
+  // here does, so saveInFlight is that save by the time this looks.
   function writesSettled() {
-    return autosave.flush() || moveInFlight || saveInFlight || Promise.resolve();
+    var queued = autosave.flush();
+    if (queued) return queued;
+    if (moveInFlight) {
+      var after = function () {
+        return saveInFlight || Promise.resolve();
+      };
+      return moveInFlight.then(after, after);
+    }
+    return saveInFlight || Promise.resolve();
   }
 
   // The other sections as Muut osiot lists them: what the Siirrä menu
