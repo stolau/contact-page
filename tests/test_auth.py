@@ -1413,7 +1413,7 @@ LOGIN_AT = ENROL_AT + totp.TOTP_PERIOD
 # Drawn once, by the real random_secret, at import.
 ENROL_SECRET = totp.random_secret()
 
-# The seventeen rules require_admin marks today. The sweep below reads the
+# The eighteen rules require_admin marks today. The sweep below reads the
 # live url_map, so a route added later is covered without anyone remembering
 # — but the set is pinned as well as swept, because a route that silently
 # LOSES its gate would otherwise just shrink the sweep and stay green.
@@ -1425,6 +1425,7 @@ GATED_PATHS = {
     "/api/sections/<int:section_id>/draft",
     "/api/sections/<int:section_id>/restore",
     "/api/sections/<int:section_id>/state",
+    "/api/sections/drafts",
     "/api/sections/order",
     "/muokkaa",
     "/muokkaa/esikatselu",
