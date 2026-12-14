@@ -34,6 +34,7 @@ from app.sections import badge, draft_sections
 from app.seed import SEED_SECTIONS
 from app.styles import STYLE_CHOICES, STYLE_TEMPLATES
 from tests.conftest import set_section_state
+from tests.test_images import VALID_PNG, collect, digests_in_store, upload_aged
 
 SEED_BY_KIND = dict(SEED_SECTIONS)
 JSON_ACCEPT = {"Accept": "application/json"}
@@ -1005,3 +1006,217 @@ def test_text_kept_when_hidden(logged_in_admin, app):
     after = logged_in_admin.get("/muokkaa/esikatselu").get_data(as_text=True)
     assert after == before
     assert json.loads(section_row(app, "hero")["draft"]) == SEED_BY_KIND["hero"]
+
+
+# --- LLM-COP-119: several sections' drafts in one write ----------------------
+
+
+def put_drafts(admin, body):
+    """PUT /api/sections/drafts with the caller's key order on the wire (see
+    put_draft above for why not json=)."""
+    return admin.put(
+        "/api/sections/drafts",
+        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        content_type="application/json",
+        headers=JSON_ACCEPT,
+    )
+
+
+def seeded(kind, **changes):
+    payload = copy.deepcopy(SEED_BY_KIND[kind])
+    payload.update(changes)
+    return payload
+
+
+def entry(app, kind, payload):
+    return {"id": section_row(app, kind)["id"], "payload": payload}
+
+
+def audit_events(app):
+    c = database.connect(app.config["DATABASE"])
+    try:
+        return [
+            row["event"]
+            for row in c.execute("SELECT event FROM audit_log ORDER BY id")
+        ]
+    finally:
+        c.close()
+
+
+def test_put_drafts_writes_both_or_neither(logged_in_admin, app):
+    """A valid first entry is not written when the second is refused: every
+    payload is validated before the first UPDATE."""
+    hero_id = section_row(app, "hero")["id"]
+    tietoa_id = section_row(app, "tietoa")["id"]
+    before = [tuple(row) for row in all_rows(app)]
+
+    response = put_drafts(logged_in_admin, {"drafts": [
+        entry(app, "hero", seeded("hero", title="Siirretty otsikko")),
+        entry(app, "tietoa", seeded("tietoa", facts="ei lista")),
+    ]})
+
+    assert response.status_code == 400
+    errors = response.get_json()["errors"]
+    assert list(errors) == [str(tietoa_id)]
+    assert str(hero_id) not in errors
+    assert [tuple(row) for row in all_rows(app)] == before
+
+    # And the same pair, both valid, lands both.
+    response = put_drafts(logged_in_admin, {"drafts": [
+        entry(app, "hero", seeded("hero", title="Siirretty otsikko")),
+        entry(app, "tietoa", seeded("tietoa", nostolause="Uusi otsikko")),
+    ]})
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert json.loads(section_row(app, "hero")["draft"])["title"] == (
+        "Siirretty otsikko"
+    )
+    assert json.loads(section_row(app, "tietoa")["draft"])["nostolause"] == (
+        "Uusi otsikko"
+    )
+    assert audit_events(app)[-1] == (
+        f"drafts saved sections={hero_id},{tietoa_id}"
+    )
+
+
+def test_put_drafts_matches_single_route_bytes(logged_in_admin, app):
+    """The same payload stores the same text and answers the same badge
+    through either route — one serializer, ensure_ascii=False."""
+    hero_id = str(section_row(app, "hero")["id"])
+    for payload in (
+        seeded("hero"),  # a no-op save: stays Julkaistu
+        seeded("hero", title="Hyvää päivää, Äiti"),  # a change: Luonnos
+    ):
+        single = put_draft(logged_in_admin, app, "hero", payload)
+        assert single.status_code == 200
+        single_text = section_row(app, "hero")["draft"]
+        # Move the column off that text, so the batch has to write it again.
+        assert put_draft(
+            logged_in_admin, app, "hero", seeded("hero", title="Väli")
+        ).status_code == 200
+        assert section_row(app, "hero")["draft"] != single_text
+
+        batch = put_drafts(logged_in_admin, {"drafts": [
+            entry(app, "hero", payload),
+            entry(app, "tietoa", seeded("tietoa")),
+        ]})
+
+        assert batch.status_code == 200, batch.get_data(as_text=True)
+        assert section_row(app, "hero")["draft"] == single_text
+        answered = batch.get_json()["sections"][hero_id]
+        assert answered["badge"] == single.get_json()["badge"]
+        assert isinstance(answered["saved_at"], int)
+
+
+SHAPE_REFUSALS = [
+    # (case id, body builder, the error the route must answer)
+    ("not-a-dict", lambda e: [e("hero"), e("tietoa")], "malformed"),
+    ("drafts-not-a-list", lambda e: {"drafts": e("hero")}, "malformed"),
+    ("drafts-missing", lambda e: {"draft": [e("hero"), e("tietoa")]},
+     "malformed"),
+    ("entry-not-a-dict", lambda e: {"drafts": [e("hero"), "tietoa"]},
+     "malformed"),
+    ("entry-without-payload",
+     lambda e: {"drafts": [e("hero"), {"id": e("tietoa")["id"]}]},
+     "malformed"),
+    ("id-a-string",
+     lambda e: {"drafts": [e("hero"), {**e("tietoa"),
+                                       "id": str(e("tietoa")["id"])}]},
+     "malformed"),
+    ("id-a-bool", lambda e: {"drafts": [e("hero"), {**e("tietoa"), "id": True}]},
+     "malformed"),
+    ("empty-list", lambda e: {"drafts": []}, "count"),
+    ("one-entry", lambda e: {"drafts": [e("hero")]}, "count"),
+    ("seven-entries",
+     lambda e: {"drafts": [e("hero")] + [
+         {"id": 1000 + n, "payload": {}} for n in range(6)]},
+     "count"),
+    ("repeated-id", lambda e: {"drafts": [e("hero"), e("hero")]}, "repeated"),
+]
+
+
+@pytest.mark.parametrize(
+    "build, expected",
+    [case[1:] for case in SHAPE_REFUSALS],
+    ids=[case[0] for case in SHAPE_REFUSALS],
+)
+def test_put_drafts_refuses_shape(logged_in_admin, app, build, expected):
+    """Each malformed batch answers 400 with its reason and writes nothing.
+    The entries' payloads are valid changes, so a dropped check would write."""
+    from app.edit import DRAFTS_COUNT, DRAFTS_MALFORMED, DRAFTS_REPEATED
+
+    messages = {
+        "malformed": DRAFTS_MALFORMED,
+        "count": DRAFTS_COUNT,
+        "repeated": DRAFTS_REPEATED,
+    }
+
+    def e(kind):
+        return entry(app, kind, seeded(kind, **(
+            {"title": "Muutettu"} if kind == "hero" else {"nostolause": "Muutettu"}
+        )))
+
+    before = [tuple(row) for row in all_rows(app)]
+
+    response = put_drafts(logged_in_admin, build(e))
+
+    assert response.status_code == 400
+    assert response.get_json() == {"error": messages[expected]}
+    assert [tuple(row) for row in all_rows(app)] == before
+
+
+def test_put_drafts_refuses_an_unknown_id_writing_nothing(logged_in_admin, app):
+    before = [tuple(row) for row in all_rows(app)]
+
+    response = put_drafts(logged_in_admin, {"drafts": [
+        entry(app, "hero", seeded("hero", title="Muutettu")),
+        {"id": 999, "payload": seeded("tietoa")},
+    ]})
+
+    assert response.status_code == 404
+    assert response.get_json() == {"error": "not found", "id": 999}
+    assert [tuple(row) for row in all_rows(app)] == before
+
+
+def test_put_drafts_keeps_moved_picture(logged_in_admin, app):
+    """A picture block moved from one section to another: its digest is
+    named by the destination when the write collects, so it survives — and
+    goes once nothing names it, so the first half is not vacuous."""
+    digest = upload_aged(app, logged_in_admin, VALID_PNG)
+    picture = {"type": "picture", "image": digest, "alt": "Vastaanotto"}
+    assert put_draft(
+        logged_in_admin, app, "palvelut", seeded("palvelut", blocks=[picture])
+    ).status_code == 200
+    assert digest not in collect(app)
+
+    response = put_drafts(logged_in_admin, {"drafts": [
+        entry(app, "palvelut", seeded("palvelut")),
+        entry(app, "tietoa", seeded("tietoa", blocks=[picture])),
+    ]})
+
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert json.loads(section_row(app, "palvelut")["draft"])["blocks"] is None
+    assert json.loads(section_row(app, "tietoa")["draft"])["blocks"] == [
+        picture
+    ]
+    assert digest in digests_in_store(app)
+    assert digest not in collect(app)
+
+    assert put_draft(
+        logged_in_admin, app, "tietoa", seeded("tietoa")
+    ).status_code == 200
+    assert digest not in digests_in_store(app)
+
+
+def test_put_drafts_is_admin_only(client, app):
+    """The pinned sweep is tests/test_auth.py GATED_PATHS; this is the
+    anonymous fetch's answer, as for its sibling above."""
+    before = [tuple(row) for row in all_rows(app)]
+    response = client.put(
+        "/api/sections/drafts",
+        json={"drafts": [entry(app, "hero", seeded("hero", title="x")),
+                         entry(app, "tietoa", seeded("tietoa"))]},
+        headers=JSON_ACCEPT,
+    )
+    assert response.status_code == 401
+    assert response.get_json() == {"error": "unauthorized"}
+    assert [tuple(row) for row in all_rows(app)] == before
