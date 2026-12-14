@@ -258,6 +258,9 @@
     // The blocks on their way to another section: their rows are inert until
     // the host's answer, so nothing typed into one is left behind.
     var movingBlocks = [];
+    // The rows as last drawn, each with its block, so a redraw can put the
+    // focus back into the same block's field.
+    var drawn = [];
 
     // The list the rows stand for: the stored one, or, untouched, the
     // default one — drawn, never written until the list is first changed.
@@ -999,11 +1002,55 @@
 
     /* -- the whole list -- */
 
+    var FOCUSABLE = "input, textarea, select, [contenteditable=true]";
+
+    // Where the focus is inside the list: the block whose row holds it, the
+    // field's place among that row's fields, and the caret. Null when the
+    // focus is elsewhere.
+    function focusPlace() {
+      var active = document.activeElement;
+      if (!active || !mount.contains(active)) return null;
+      var place = null;
+      drawn.forEach(function (entry) {
+        if (!entry.row.contains(active)) return;
+        var fields = Array.prototype.slice.call(entry.row.querySelectorAll(FOCUSABLE));
+        place = {
+          block: entry.block,
+          at: fields.indexOf(active),
+          start: active.selectionStart,
+          end: active.selectionEnd
+        };
+      });
+      return place;
+    }
+
+    function restoreFocus(place) {
+      if (!place || place.at === -1) return;
+      drawn.forEach(function (entry) {
+        if (entry.block !== place.block) return;
+        var field = entry.row.querySelectorAll(FOCUSABLE)[place.at];
+        if (!field) return;
+        field.focus();
+        if (typeof place.start === "number" && field.setSelectionRange) {
+          field.setSelectionRange(place.start, place.end);
+        }
+      });
+    }
+
+    // A redraw (a move's answer above all) keeps the owner's focus and caret
+    // in the field they were typing in, so no keystroke goes astray.
     function draw() {
+      var place = focusPlace();
+      drawRows();
+      restoreFocus(place);
+    }
+
+    function drawRows() {
       closeMenu();
       closeMoveMenu();
       mount.textContent = "";
       movableRows = [];
+      drawn = [];
       var blocks = list();
       if (!Array.isArray(draft.blocks)) {
         mount.appendChild(
@@ -1053,6 +1100,7 @@
         }
         if (neighbours) movableRows.push({ row: row, index: index });
         if (movingBlocks.indexOf(block) !== -1) markMoving(row);
+        drawn.push({ row: row, block: block });
         mount.appendChild(row);
         // A pill between this row and the next inserts before the next; the
         // last one inserts after this row.

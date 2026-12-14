@@ -2521,8 +2521,8 @@ def test_switch_away_during_a_move_keeps_one_copy(page, expect, live_app):
 def test_second_move_waits_for_the_first(page, expect, live_app):
     """LLM-COP-120 review: while a move waits for the autosave, its row is
     inert, so no second Siirrä can send the block elsewhere — it lands in
-    one section. Plant: the moving row left editable (the second Siirrä
-    goes out, and the block lands in two sections)."""
+    one section. Plant: the moving row left editable (the row takes the
+    focus)."""
     page.goto(f"{live_app.base_url}/muokkaa")
     freeze_clock(page)
     added_link(page, expect, "Ajanvaraus")
@@ -2678,6 +2678,7 @@ def test_ulkoasu_write_waits_for_a_move_into_the_hero(page, expect, live_app):
     assert stored_names(hero["blocks"])[-1] == "link"
     assert link_count(live_app) == 1
 
+
 def wait_for(page, items):
     for _ in range(250):
         if items:
@@ -2736,8 +2737,7 @@ def test_moving_block_takes_no_edit_until_the_answer(page, expect, live_app):
     """LLM-COP-120 review 2 (r2_e): while its move is on the wire the
     block's row is dimmed and inert, so nothing can be typed into a copy
     that is about to leave; a refused move gives the row back editable.
-    Plant: the moving row left editable (the typing is lost in both
-    sections)."""
+    Plant: the moving row left editable (the row takes the focus)."""
     page.goto(f"{live_app.base_url}/muokkaa")
     freeze_clock(page)
     added_link(page, expect, "Ajanvaraus")
@@ -2765,6 +2765,52 @@ def test_moving_block_takes_no_edit_until_the_answer(page, expect, live_app):
     back.locator("input[type=text]").first.fill("Muutettu")
     autosave_now(page)
     assert section_draft(live_app, "palvelut")["blocks"][-1]["text"] == "Muutettu"
+
+
+def type_into_subtitle(page):
+    field = block_row(page, "subtitle").locator("input[type=text]").first
+    field.click()
+    page.keyboard.press("End")
+    page.keyboard.type("A")
+    return field
+
+
+def test_refused_move_keeps_the_focus_in_another_row(page, expect, live_app):
+    """LLM-COP-120 review 3 (r3_a): typing in another row while a move is
+    on the wire goes on into the same field after the refusal redraws the
+    list. Plant: the focus not put back after a redraw."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    held = hold_move(page)
+    field = type_into_subtitle(page)
+    held[0].abort()
+    expect(page.locator(".save-failed-note")).to_be_visible()
+    expect(block_row(page, "link")).not_to_have_class(re.compile("block-row-moving"))
+    page.keyboard.type("BC")
+    assert field.input_value().endswith("ABC")
+    assert field.evaluate("i => document.activeElement === i")
+
+
+def test_successful_move_keeps_the_focus_in_another_row(page, expect, live_app):
+    """LLM-COP-120 review 3 (r3_b): typing in another row while a move is
+    on the wire goes on into the same field, at the same caret, after the
+    answer redraws the list without the moved block. Plant: the focus not
+    put back after a redraw."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    held = hold_move(page)
+    field = type_into_subtitle(page)
+    page.keyboard.press("Home")
+    with page.expect_response("**/api/sections/drafts"):
+        held[0].continue_()
+    expect(block_row(page, "link")).to_have_count(0)
+    page.keyboard.type("BC")
+    value = field.input_value()
+    assert value.startswith("BC") and value.endswith("A"), value
+    autosave_now(page)
+    assert hero_draft(live_app)["subtitle"] == value
 
 
 def test_picture_block_upload_stores_its_reference(page, expect, live_app):
