@@ -1,4 +1,5 @@
-"""Edit mode (LLM-COP-4) — /muokkaa, /muokkaa/esikatselu, the draft PUT and
+"""Edit mode (LLM-COP-4) — /muokkaa, /muokkaa/esikatselu, the two draft PUTs
+(one section, and PUT /api/sections/drafts for 2-6 at once) and
 POST /api/publish, against the real routes and the app's real DB file.
 
 Governing spec cp-main-edit: the shell's contains-text criteria are asserted
