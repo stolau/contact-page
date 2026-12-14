@@ -2407,7 +2407,6 @@ def test_migration_19_keeps_every_published_page_byte_identical(
             assert payload["blocks"] is None, (kind, column)
 
 
-
 # --- LLM-COP-128's migration 20: each section's text alignment --------------
 #
 # `text_align` "" appended before the closing brace of every payload of every
