@@ -2119,6 +2119,20 @@ def test_phone_email_block_look_per_skin_v2(app):
     assert "Puhelin" not in markup and "Sähköposti" not in markup
 
 
+def test_phone_email_share_one_reach_row_v2(app):
+    """LLM-COP-115 test 3, V2: in the hero a phone block and an email block
+    sit in one .v2-block-reach row. Planted defect this catches: page_v2.html's
+    hero flow call passing False for `reach`."""
+    set_blocks(app, "hero", [
+        {"type": "phone", "text": "040 123 4567"},
+        {"type": "email", "text": "a@example.fi"},
+    ])
+    rows = re.findall(r'<div class="v2-block-reach">(.*?)</div>',
+                      band_markup(render_public(app, V2_TEMPLATE), "hero"), re.DOTALL)
+    assert len(rows) == 1, rows
+    assert "v2-block-phone" in rows[0] and "v2-block-email" in rows[0]
+
+
 def test_split_band_blocks_in_text_half(app):
     """Every block of a split band sits inside .v2-band-copy; the picture half
     is the built-in one; Välilehdet is still drawn. Planted defect this
