@@ -1268,7 +1268,9 @@ def test_consecutive_buttons_share_one_cta_row(app):
         {"type": "heading", "text": "Välissä"},
         url_button("Viimeinen"),
     ])
-    rows = CTA_ROW.findall(band_markup(render_public(app, V1_TEMPLATE), "palvelut"))
+    markup = band_markup(render_public(app, V1_TEMPLATE), "palvelut")
+    rows = CTA_ROW.findall(markup)
+    assert markup.count('class="cta-row') == 2, markup
     assert [row.count('class="button secondary') for row in rows] == [2, 1], rows
     assert "Ensimmäinen" in rows[0] and "Postiin" in rows[0]
     assert "Viimeinen" in rows[1]
@@ -1277,14 +1279,16 @@ def test_consecutive_buttons_share_one_cta_row(app):
         url_button("Ensimmäinen"), url_button("Ei osoitetta", href=""),
         url_button("Viimeinen"),
     ])
-    rows = CTA_ROW.findall(band_markup(render_public(app, V1_TEMPLATE), "palvelut"))
-    assert len(rows) == 1, rows
+    markup = band_markup(render_public(app, V1_TEMPLATE), "palvelut")
+    rows = CTA_ROW.findall(markup)
+    assert markup.count('class="cta-row') == len(rows) == 1, markup
     assert "Ensimmäinen" in rows[0] and "Viimeinen" in rows[0]
     assert "Ei osoitetta" not in rows[0]
 
     set_blocks(app, "hero", [field("contact_label"), field("services_label")])
-    rows = CTA_ROW.findall(band_markup(render_public(app, V1_TEMPLATE), "hero"))
-    assert len(rows) == 1, rows
+    markup = band_markup(render_public(app, V1_TEMPLATE), "hero")
+    rows = CTA_ROW.findall(markup)
+    assert markup.count('class="cta-row') == len(rows) == 1, markup
     assert 'data-field="contact_label"' in rows[0]
     assert 'data-field="services_label"' in rows[0]
 
