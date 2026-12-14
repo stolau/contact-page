@@ -14,6 +14,7 @@ verified en dash U+2013 copied from the spec JSON).
 """
 
 import re
+from pathlib import Path
 
 import pytest
 
@@ -26,6 +27,7 @@ from tests.conftest import (
     element_text,
     set_section_state,
 )
+from tests.test_direct_edit_css import _declarations, _rules
 from tests.test_page_v2 import (
     HEADER_MATRIX,
     HIDEABLE_CASES,
@@ -1212,3 +1214,21 @@ def test_contact_card_inks_on_its_dark_ground(app):
     (a rich-text link at 2.17:1); the ring rule dropped (the accent fill at
     2.17:1 with a transparent ring)."""
     assert_card_inks(app, V1_TEMPLATE)
+
+
+def test_link_block_stands_on_its_own_line(app):
+    """Two consecutive V1 link blocks, and a link before the contact card's
+    send button, are written with no whitespace between them
+    (app/templates/_blocks.html), so the link block's box must be
+    block-level or they run together ("EnsimmäinenToinen"). Planted defect
+    this catches: `.block-link` back to `display: inline-block`."""
+    set_blocks(app, "palvelut", [
+        {"type": "link", "text": "Ensimmäinen", "href": "https://example.fi/1"},
+        {"type": "link", "text": "Toinen", "href": "https://example.fi/2"},
+    ])
+    markup = band_markup(render_public(app, V1_TEMPLATE), "palvelut")
+    assert "Ensimmäinen</a><a " in markup
+    rules = _rules((Path(app.static_folder) / "style.css").read_text(encoding="utf-8"))
+    display = [v for at, selectors, body in rules if not at and ".block-link" in selectors
+               for p, v in _declarations(body) if p == "display"]
+    assert display and display[-1] in ("block", "table", "flex", "grid"), display

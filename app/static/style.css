@@ -436,7 +436,11 @@ main section { padding: 3.5rem 3rem; max-width: 1100px; margin: 0 auto; }
 .hero .block-list { justify-content: center; }
 .blocks .cta-row { justify-content: flex-start; margin: 0 0 1.2rem; }
 .hero .blocks .cta-row { justify-content: center; }
-.block-link { display: inline-block; margin: 0 0 1.2rem; font-weight: 600; text-decoration: underline; }
+/* display: table, not inline-block: a link block is a line of its own,
+   whatever stands beside it in the flow (two links, a link before a button),
+   while its box stays as wide as its text. Centred in the hero. */
+.block-link { display: table; margin: 0 0 1.2rem; font-weight: 600; text-decoration: underline; }
+.hero .block-link { margin-left: auto; margin-right: auto; }
 .block-reach { display: flex; flex-wrap: wrap; gap: 0 3rem; }
 .hero .block-reach { justify-content: center; }
 .block-reach-item { margin: 0 0 1.2rem; }
