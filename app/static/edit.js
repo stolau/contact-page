@@ -9,6 +9,8 @@
  * dirty section. The preview iframe renders /muokkaa/esikatselu (the
  * real page from drafts) and reloads after each successful save. A press
  * in the admin strip (_admin_nav.html) waits for the pending save first.
+ * A block moved to another section (LLM-COP-120) writes both sections'
+ * drafts in one PUT /api/sections/drafts, after the pending save.
  */
 (function () {
   "use strict";
@@ -54,6 +56,7 @@
   var savedTime = document.querySelector(".saved-time");
   var peruutaNote = document.querySelector(".peruuta-note");
   var saveFailedNote = document.querySelector(".save-failed-note");
+  var savingNote = document.querySelector(".saving-note");
   var previewFrame = document.querySelector(".preview-frame");
   var preview = document.querySelector(".preview");
   var panelTabs = document.querySelectorAll(".panel-tab[data-tab]");
@@ -66,6 +69,7 @@
   var draft = null; // the working payload
   var lastSaved = null; // the payload as last saved (or loaded)
   var saveInFlight = null; // the last save()'s PUT, until it settles
+  var moveInFlight = null; // a move between two sections, until it settles
   var peruutaTimer = null;
   var blocksPanel = null; // the open section's block list (LLM-COP-107)
 
@@ -210,22 +214,137 @@
         buildMuutOsiot();
       });
     });
+    return inFlight(request);
+  }
+
+  // Every draft write is the one Julkaise and the admin strip wait for, and
+  // the footer says Tallennetaan… until the last of them settles.
+  function inFlight(request) {
     saveInFlight = request;
-    request.then(
-      function () {
-        if (saveInFlight === request) saveInFlight = null;
-      },
-      function () {
-        if (saveInFlight === request) saveInFlight = null;
-      }
-    );
+    savedNote.hidden = true;
+    savingNote.hidden = false;
+    function settled() {
+      if (saveInFlight !== request) return;
+      saveInFlight = null;
+      savingNote.hidden = true;
+    }
+    request.then(settled, settled);
     return request;
   }
 
   function save() {
     // A save now settles whatever the debounce had queued.
     autosave.cancel();
+    // A move between sections in flight goes first: this payload would
+    // still hold the moved block, and landing after the move would put it
+    // back. The section and its draft are the ones open now.
+    if (moveInFlight) {
+      var section = sections[current];
+      var open = draft;
+      return moveInFlight.then(function () {
+        return putDraft(section, deepCopy(open));
+      });
+    }
     return putDraft(sections[current], deepCopy(draft));
+  }
+
+  /* ---- a block moved to another section (LLM-COP-120) ---- */
+
+  // Both drafts in one request (LLM-COP-119), all or nothing, so the block
+  // never lands in both sections or in neither. Nothing local changes until
+  // the server has said yes: on a refusal the block is still in its row.
+  function putDrafts(section, payload, target, targetPayload) {
+    var request = fetch("/api/sections/drafts", {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      body: JSON.stringify({
+        drafts: [
+          { id: section.id, payload: payload },
+          { id: target.id, payload: targetPayload }
+        ]
+      })
+    }).then(function (response) {
+      if (response.status === 401) {
+        window.location = "/yllapito";
+        return false;
+      }
+      return response.json().then(function (data) {
+        if (!response.ok) {
+          showErrors({}, section);
+          return false;
+        }
+        var saved = data.sections;
+        section.payload = deepCopy(payload);
+        section.badge = saved[section.id].badge;
+        target.payload = deepCopy(targetPayload);
+        target.badge = saved[target.id].badge;
+        if (section === sections[current]) {
+          clearErrors();
+          lastSaved = deepCopy(payload);
+          showSavedNote(saved[section.id].saved_at);
+        }
+        reloadPreview();
+        buildMuutOsiot();
+        return true;
+      });
+    });
+    return inFlight(request);
+  }
+
+  // The open section's block at `index` goes last in sections[targetIndex],
+  // after the open section's pending autosave has settled. The block is
+  // followed by identity, so a list changed while that save was in flight
+  // still moves the block that was dragged.
+  function moveToSection(index, targetIndex) {
+    var section = sections[current];
+    var open = draft;
+    var target = sections[targetIndex];
+    var moving = Array.isArray(open.blocks) ? open.blocks[index] : null;
+    if (!moving || !target) return Promise.resolve(false);
+    var pending = autosave.flush() || saveInFlight || Promise.resolve();
+    var move = pending.then(function () {
+      var at = Array.isArray(open.blocks) ? open.blocks.indexOf(moving) : -1;
+      var payload = deepCopy(open);
+      var targetPayload = deepCopy(target.payload);
+      var block = window.createBlocksPanel.takeOut(
+        section.kind, payload, at, DEFAULT_ORDER
+      );
+      if (!block) return false;
+      window.createBlocksPanel.putIn(target.kind, targetPayload, block, DEFAULT_ORDER);
+      return putDrafts(section, payload, target, targetPayload).then(function (ok) {
+        if (!ok) return false;
+        var still = open.blocks.indexOf(moving);
+        if (still !== -1) open.blocks.splice(still, 1);
+        if (section === sections[current] && blocksPanel) blocksPanel.redraw();
+        return true;
+      });
+    });
+    moveInFlight = move;
+    function settled() {
+      if (moveInFlight === move) moveInFlight = null;
+    }
+    move.then(settled, settled);
+    return move;
+  }
+
+  // The other sections as Muut osiot lists them: what the Siirrä menu
+  // offers and what a drag can be dropped on.
+  function otherSections() {
+    return Array.prototype.map.call(
+      muutOsiotList.querySelectorAll("li"),
+      function (row) {
+        var index = Number(row.dataset.index);
+        return {
+          index: index,
+          name: NAMES[sections[index].kind],
+          badge: sections[index].badge,
+          element: row
+        };
+      }
+    );
   }
 
   /* ---- preview ---- */
@@ -279,6 +398,8 @@
       defaultOrder: DEFAULT_ORDER,
       sectionNames: NAMES,
       uploadImage: uploadImage,
+      otherSections: otherSections,
+      moveOut: moveToSection,
       onChange: scheduleAutosave
     });
     window.createSectionForm(muutFields, {
@@ -325,6 +446,7 @@
     sections.forEach(function (section, index) {
       if (index === current) return;
       var row = document.createElement("li");
+      row.dataset.index = String(index);
       var name = document.createElement("span");
       name.className = "muut-osiot-name";
       name.textContent = NAMES[section.kind];

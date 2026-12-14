@@ -12,6 +12,14 @@
  * text stays in its own key and the switch keeps working. A new block's
  * controls are drawn here and write the block object itself.
  *
+ * A row below the pinned section label is dragged by its grip to another
+ * place in its list, or onto a Muut osiot row to move it to that section;
+ * Siirrä opens the same move as a menu for the keyboard and touch
+ * (LLM-COP-120). Only a block added with + Lisää crosses sections
+ * (LLM-COP-117 Q1); a built-in row moves only within its own. The host
+ * lists the other sections (otherSections) and saves a move between two
+ * (moveOut), so both drafts are written in one request.
+ *
  * Untouched (`blocks: null`): the rows are the kind's DEFAULT_ORDER and the
  * list is not written until it is first changed — an insert, a move, a
  * delete or a re-add materializes it. Opening a section never dirties it,
@@ -115,6 +123,45 @@
     return blocks;
   }
 
+  // A drag's move (LLM-COP-120): the block at `from` goes to the gap before
+  // the block now at `to` (`blocks.length` is after the last), so `to` is
+  // counted before the block is taken out. The pinned section label never
+  // moves and nothing lands above it.
+  function moveTo(blocks, from, to) {
+    var block = blocks[from];
+    if (!block || (block.type === "field" && block.name === PINNED)) return blocks;
+    var pinned = -1;
+    blocks.forEach(function (other, index) {
+      if (other.type === "field" && other.name === PINNED) pinned = index;
+    });
+    if (to <= pinned) to = pinned + 1;
+    if (to > from) to -= 1;
+    return move(blocks, from, to);
+  }
+
+  // A move to another section (LLM-COP-117 Q1): only a block added with
+  // + Lisää crosses, so a built-in row ({type: "field"}) is refused with no
+  // change, an untouched list included. Taken, the source list is
+  // materialized first, so it keeps every other block.
+  function takeOut(kind, payload, index, defaultOrder) {
+    var blocks = Array.isArray(payload.blocks)
+      ? payload.blocks
+      : materialize(kind, { blocks: null }, defaultOrder);
+    var block = blocks[index];
+    if (!block || block.type === "field") return null;
+    return materialize(kind, payload, defaultOrder).splice(index, 1)[0];
+  }
+
+  // The other half: the block lands last in the destination, whose
+  // untouched list becomes its kind's default list first. A field block
+  // never lands in another kind's list.
+  function putIn(kind, payload, block, defaultOrder) {
+    if (!block || block.type === "field") return null;
+    var blocks = materialize(kind, payload, defaultOrder);
+    blocks.push(block);
+    return blocks;
+  }
+
   // Only the block goes: a built-in element's text stays in its own key, so
   // it comes back with its text from Poistetut (Q2).
   function remove(blocks, index) {
@@ -203,6 +250,11 @@
     var onChange = options.onChange;
     var labels = options.labels;
     var openMenu = null;
+    var openMove = null;
+    // The drag in progress, and the rows it can land between: every drawn
+    // row but the pinned label, in display order, with its stored index.
+    var dragging = null;
+    var movableRows = [];
 
     // The list the rows stand for: the stored one, or, untouched, the
     // default one — drawn, never written until the list is first changed.
@@ -298,6 +350,7 @@
         var wasOpen = openMenu && openMenu.pill === button;
         closeMenu();
         if (wasOpen) return;
+        closeMoveMenu();
         var menu = menuFor(index);
         wrap.after(menu);
         button.classList.add("open");
@@ -308,9 +361,298 @@
       return wrap;
     }
 
+    /* -- the Siirrä menu (LLM-COP-120): the keyboard and touch way to move
+          an added block to another section; it lands last there -- */
+
+    function closeMoveMenu() {
+      if (!openMove) return;
+      openMove.menu.remove();
+      openMove.button.classList.remove("open");
+      openMove.button.setAttribute("aria-expanded", "false");
+      openMove = null;
+    }
+
+    function moveMenuFor(index) {
+      var menu = el("div", "block-move-menu");
+      menu.appendChild(el("div", "block-move-title", "Siirrä osioon"));
+      options.otherSections().forEach(function (target) {
+        var item = actionButton("block-move-target", "", function () {
+          closeMoveMenu();
+          options.moveOut(index, target.index);
+        });
+        item.dataset.section = String(target.index);
+        item.appendChild(el("span", "block-move-name", target.name));
+        item.appendChild(el("span", "block-move-badge", target.badge));
+        menu.appendChild(item);
+      });
+      menu.appendChild(el("div", "block-move-note", "Lohko siirtyy osion loppuun."));
+      // Up and down walk the sections; Escape gives the focus back.
+      menu.addEventListener("keydown", function (event) {
+        var items = Array.prototype.slice.call(menu.querySelectorAll(".block-move-target"));
+        var at = items.indexOf(document.activeElement);
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          var step = event.key === "ArrowDown" ? 1 : -1;
+          var next = items[(at + step + items.length) % items.length];
+          if (next) next.focus();
+        } else if (event.key === "Escape") {
+          var button = openMove && openMove.button;
+          closeMoveMenu();
+          if (button) button.focus();
+        }
+      });
+      return menu;
+    }
+
+    function moveButton(head, index) {
+      var button = actionButton("block-siirra", "Siirrä", function () {
+        var wasOpen = openMove && openMove.button === button;
+        closeMoveMenu();
+        if (wasOpen) return;
+        closeMenu();
+        var menu = moveMenuFor(index);
+        head.after(menu);
+        button.classList.add("open");
+        button.setAttribute("aria-expanded", "true");
+        openMove = { button: button, menu: menu };
+        var first = menu.querySelector(".block-move-target");
+        if (first) first.focus();
+      });
+      button.setAttribute("aria-expanded", "false");
+      return button;
+    }
+
+    /* -- the drag (LLM-COP-120): pointer events, so mouse, pen and touch
+          take one path. Only the grip starts it; a press inside a row's
+          controls stays a text selection. -- */
+
+    function crosses(block) {
+      return Boolean(options.moveOut) && block.type !== "field";
+    }
+
+    function ghostFor(head, block) {
+      var ghost = el("div", "block-ghost");
+      ghost.appendChild(el("span", "block-grip"));
+      var word = head.querySelector(".block-type");
+      ghost.appendChild(el("span", "block-type", word ? word.textContent : ""));
+      var label = head.querySelector(".field-label");
+      var text = label ? label.textContent : typeof block.text === "string" ? block.text : "";
+      ghost.appendChild(el("span", "block-ghost-label", text.replace(/<[^>]*>/g, "")));
+      var flip = head.querySelector(".field-switch");
+      if (flip) ghost.appendChild(el("span", "block-ghost-switch", flip.textContent));
+      ghost.appendChild(el("span", "block-ghost-refused-mark", "⊘"));
+      document.body.appendChild(ghost);
+      return ghost;
+    }
+
+    // The Muut osiot row under the point, or null.
+    function sectionAt(x, y) {
+      if (!options.otherSections) return null;
+      var hit = null;
+      options.otherSections().forEach(function (target) {
+        var box = target.element.getBoundingClientRect();
+        if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) hit = target;
+      });
+      return hit;
+    }
+
+    function unmarkSection(drag) {
+      if (!drag.section) return;
+      var row = drag.section.element;
+      row.classList.remove("muut-osiot-drop", "muut-osiot-refused");
+      row.querySelectorAll(".muut-osiot-drop-pill, .muut-osiot-refused-note").forEach(function (node) {
+        node.remove();
+      });
+      drag.section = null;
+    }
+
+    function markSection(drag, target) {
+      if (drag.section && target && drag.section.element === target.element) return;
+      unmarkSection(drag);
+      drag.ghost.classList.remove("block-ghost-refused");
+      if (!target) return;
+      drag.section = target;
+      if (crosses(drag.block)) {
+        target.element.classList.add("muut-osiot-drop");
+        target.element.appendChild(el("span", "muut-osiot-drop-pill", "Siirrä tänne"));
+      } else {
+        target.element.classList.add("muut-osiot-refused");
+        var note = el("span", "muut-osiot-refused-note");
+        note.appendChild(el("span", "muut-osiot-refused-mark", "⊘"));
+        note.appendChild(document.createTextNode("Vain uudet lohkot voi siirtää toiseen osioon"));
+        target.element.appendChild(note);
+        drag.ghost.classList.add("block-ghost-refused");
+      }
+    }
+
+    // The gap the pointer is over: the stored index the block would go
+    // before (`blocks.length` after the last), with the line drawn there.
+    function placeLine(drag, y) {
+      var rows = movableRows.filter(function (entry) {
+        return entry.row !== drag.row;
+      });
+      drag.line.hidden = !rows.length;
+      if (!rows.length) {
+        drag.gap = null;
+        return;
+      }
+      var base = mount.getBoundingClientRect().top;
+      var gap = list().length;
+      var top = null;
+      rows.some(function (entry) {
+        var box = entry.row.getBoundingClientRect();
+        if (y < box.top + box.height / 2) {
+          gap = entry.index;
+          top = box.top - base;
+          return true;
+        }
+        return false;
+      });
+      if (top === null) {
+        var last = movableRows[movableRows.length - 1].row.getBoundingClientRect();
+        top = last.bottom - base;
+      }
+      drag.gap = gap;
+      drag.line.style.top = top - 5 + "px";
+    }
+
+    // Near the scrolling panel's top or bottom edge the panel scrolls, a
+    // step on every move and on every frame while the pointer is held.
+    var EDGE = 48;
+    function edgeSpeed(drag, y) {
+      if (!drag.scroller) return 0;
+      var box = drag.scroller.getBoundingClientRect();
+      if (y > box.bottom - EDGE) return Math.ceil(((y - box.bottom + EDGE) / EDGE) * 16) + 2;
+      if (y < box.top + EDGE) return -(Math.ceil(((box.top + EDGE - y) / EDGE) * 16) + 2);
+      return 0;
+    }
+
+    function track(drag) {
+      var target = sectionAt(drag.x, drag.y);
+      markSection(drag, target);
+      if (target) {
+        drag.gap = null;
+        drag.line.hidden = true;
+      } else {
+        placeLine(drag, drag.y);
+      }
+    }
+
+    function scrollStep(drag) {
+      if (!drag.speed) return;
+      drag.scroller.scrollTop += drag.speed;
+      track(drag);
+    }
+
+    function frame() {
+      if (!dragging) return;
+      dragging.raf = null;
+      scrollStep(dragging);
+      if (dragging.speed) dragging.raf = window.requestAnimationFrame(frame);
+    }
+
+    function beginDrag(drag) {
+      drag.started = true;
+      closeMenu();
+      closeMoveMenu();
+      drag.row.classList.add("block-row-dragging");
+      drag.ghost = ghostFor(drag.head, drag.block);
+      drag.line = el("div", "block-insert-line");
+      mount.appendChild(drag.line);
+      document.body.classList.add("block-drag-active");
+    }
+
+    function onDragMove(event) {
+      var drag = dragging;
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      if (!drag.started) {
+        if (Math.abs(drag.x - drag.x0) + Math.abs(drag.y - drag.y0) < 5) return;
+        beginDrag(drag);
+      }
+      event.preventDefault();
+      drag.ghost.style.left = drag.x - 18 + "px";
+      drag.ghost.style.top = drag.y - 16 + "px";
+      drag.speed = edgeSpeed(drag, drag.y);
+      if (drag.scroller) drag.scroller.classList.toggle("block-autoscroll-down", drag.speed > 0);
+      scrollStep(drag);
+      track(drag);
+      if (drag.speed && !drag.raf) drag.raf = window.requestAnimationFrame(frame);
+    }
+
+    function endDrag(event, cancelled) {
+      var drag = dragging;
+      if (!drag || (event && event.pointerId !== drag.pointerId)) return;
+      dragging = null;
+      document.removeEventListener("pointermove", onDragMove);
+      document.removeEventListener("pointerup", onDragUp);
+      document.removeEventListener("pointercancel", onDragCancel);
+      document.removeEventListener("keydown", onDragKey);
+      if (drag.raf) window.cancelAnimationFrame(drag.raf);
+      if (!drag.started) return;
+      var target = drag.section;
+      unmarkSection(drag);
+      drag.ghost.remove();
+      drag.line.remove();
+      drag.row.classList.remove("block-row-dragging");
+      document.body.classList.remove("block-drag-active");
+      if (drag.scroller) drag.scroller.classList.remove("block-autoscroll-down");
+      if (cancelled) return;
+      if (target) {
+        // A built-in row's release over another section writes nothing.
+        if (crosses(drag.block)) options.moveOut(drag.index, target.index);
+        return;
+      }
+      if (drag.gap === null || drag.gap === drag.index || drag.gap === drag.index + 1) return;
+      var to = drag.gap;
+      change(function (blocks) {
+        moveTo(blocks, drag.index, to);
+      });
+    }
+
+    function onDragUp(event) {
+      endDrag(event, false);
+    }
+
+    function onDragCancel(event) {
+      endDrag(event, true);
+    }
+
+    function onDragKey(event) {
+      if (event.key === "Escape") endDrag(null, true);
+    }
+
+    function startDrag(event, grip, index) {
+      if (dragging || (event.pointerType === "mouse" && event.button !== 0)) return;
+      event.preventDefault();
+      var row = grip.closest(".block-row");
+      dragging = {
+        index: index,
+        block: list()[index],
+        row: row,
+        head: grip.parentNode,
+        pointerId: event.pointerId,
+        x0: event.clientX,
+        y0: event.clientY,
+        x: event.clientX,
+        y: event.clientY,
+        started: false,
+        gap: null,
+        section: null,
+        speed: 0,
+        raf: null,
+        scroller: mount.closest(".panel-body")
+      };
+      document.addEventListener("pointermove", onDragMove);
+      document.addEventListener("pointerup", onDragUp);
+      document.addEventListener("pointercancel", onDragCancel);
+      document.addEventListener("keydown", onDragKey);
+    }
+
     /* -- a row's head -- */
 
-    function decorateHead(head, type, labelText, index, neighbours) {
+    function decorateHead(head, type, labelText, index, neighbours, block) {
       head.classList.add("block-head");
       var word = el("span", "block-type", TYPE_WORDS[type]);
       var label = head.querySelector(".field-label");
@@ -320,7 +662,17 @@
       } else {
         head.insertBefore(word, head.firstChild);
       }
+      if (neighbours) {
+        var grip = el("span", "block-grip");
+        grip.title = "Vedä siirtääksesi";
+        grip.setAttribute("aria-hidden", "true");
+        grip.addEventListener("pointerdown", function (event) {
+          startDrag(event, grip, index);
+        });
+        head.insertBefore(grip, head.firstChild);
+      }
       var actions = el("span", "block-actions");
+      if (neighbours && crosses(block)) actions.appendChild(moveButton(head, index));
       if (neighbours) {
         var up = actionButton("block-up", "Ylös", function () {
           change(function (blocks) {
@@ -373,7 +725,7 @@
         head.appendChild(el("span", "field-label", name));
         row.appendChild(head);
       }
-      decorateHead(head, ELEMENT_TYPES[name] || "text", elementLabel(name), index, neighbours);
+      decorateHead(head, ELEMENT_TYPES[name] || "text", elementLabel(name), index, neighbours, block);
     }
 
     /* -- a new block's controls -- */
@@ -595,7 +947,7 @@
       var field = el("div", "field block-new");
       var head = el("div", "field-head");
       field.appendChild(head);
-      decorateHead(head, block.type, "", index, neighbours);
+      decorateHead(head, block.type, "", index, neighbours, block);
       var body = el("div", "block-body");
       drawBody(body, block);
       field.appendChild(body);
@@ -606,7 +958,9 @@
 
     function draw() {
       closeMenu();
+      closeMoveMenu();
       mount.textContent = "";
+      movableRows = [];
       var blocks = list();
       if (!Array.isArray(draft.blocks)) {
         mount.appendChild(
@@ -628,10 +982,11 @@
         blocks[order[0]].name === PINNED;
       var movable = pinned ? order.slice(1) : order;
       if (!order.length) {
+        // An empty list (not an untouched one, which draws its defaults):
+        // the box marks where blocks go; one arrives by + Lisää or by a
+        // move from another section (LLM-COP-120).
+        mount.appendChild(el("div", "blocks-drop-placeholder", "Pudota lohko tähän"));
         mount.appendChild(pill(0));
-        mount.appendChild(
-          el("p", "blocks-empty", "Osio on tyhjä. Lisää lohko tai palauta poistettu.")
-        );
         return;
       }
       order.forEach(function (index, position) {
@@ -653,6 +1008,7 @@
           row.dataset.block = block.type;
           newRow(row, block, index, neighbours);
         }
+        if (neighbours) movableRows.push({ row: row, index: index });
         mount.appendChild(row);
         // A pill between this row and the next inserts before the next; the
         // last one inserts after this row.
@@ -684,13 +1040,16 @@
     }
 
     draw();
-    return { markError: markError, clearError: clearError };
+    return { markError: markError, clearError: clearError, redraw: draw };
   }
 
   window.createBlocksPanel = createBlocksPanel;
   createBlocksPanel.materialize = materialize;
   createBlocksPanel.insertAt = insertAt;
   createBlocksPanel.move = move;
+  createBlocksPanel.moveTo = moveTo;
+  createBlocksPanel.takeOut = takeOut;
+  createBlocksPanel.putIn = putIn;
   createBlocksPanel.remove = remove;
   createBlocksPanel.addable = addable;
   createBlocksPanel.newBlock = newBlock;

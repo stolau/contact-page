@@ -268,6 +268,9 @@
     </div>
 
     <footer class="panel-footer">
+      {# Shown while a draft write is on the wire (LLM-COP-120's loading
+         state). #}
+      <span class="saving-note" hidden>Tallennetaan…</span>
       <span class="draft-saved-note" hidden>Luonnos tallennettu <span class="saved-time"></span></span>
       <span class="peruuta-note" hidden>Muutokset peruttu</span>
       {# Shown while the last save was refused (LLM-COP-107); the refused
