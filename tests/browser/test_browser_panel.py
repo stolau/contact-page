@@ -2639,6 +2639,37 @@ def test_drop_over_the_footer_moves_nothing(page, expect, live_app):
     assert link_count(live_app) == 1
 
 
+def test_ulkoasu_write_waits_for_a_move_into_the_hero(page, expect, live_app):
+    """LLM-COP-120 review: a style chosen while a block is on its way into
+    the hero from another section is written after the move, onto the hero
+    that holds the block. Plant: setHeroValue not waiting for the move."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    open_named_section(page, expect, "Palvelut")
+    add_after(page, "more_label", "Linkki")
+    block_row(page, "link").locator("input[type=text]").first.fill("Ajanvaraus")
+    autosave_now(page)
+    release_save, held = hold_move_behind_a_save(page, to="Aloitusosio")
+    page.click('.panel-tab[data-tab="ulkoasu"]')
+    hero_puts = []
+    hero_id = hero_row(live_app)["id"]
+    page.on(
+        "request",
+        lambda r: hero_puts.append(r.url)
+        if r.method == "PUT" and r.url.endswith(f"/api/sections/{hero_id}/draft")
+        else None,
+    )
+    page.click('.tyyli-option[data-style="v1"]')
+    release_save()
+    assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
+    assert hero_puts == []
+    with page.expect_response(f"**/api/sections/{hero_id}/draft"):
+        held[0].continue_()
+    hero = hero_draft(live_app)
+    assert hero["style"] == "v1"
+    assert stored_names(hero["blocks"])[-1] == "link"
+    assert link_count(live_app) == 1
+
 def test_picture_block_upload_stores_its_reference(page, expect, live_app):
     """LLM-COP-116 (covers LLM-COP-107): a picture block's upload writes the
     stored reference onto that block — `block.image = result.ref;` then
