@@ -157,6 +157,9 @@ SITES = (
     Site("edit.js", "peruutaNote", ".peruuta-note", ("edit",)),
     # The footer chip of a refused save (LLM-COP-107), beside the two notes.
     Site("edit.js", "saveFailedNote", ".save-failed-note", ("edit",)),
+    # The footer's Tallennetaan… while a draft write is on the wire
+    # (LLM-COP-120), beside the other notes.
+    Site("edit.js", "savingNote", ".saving-note", ("edit",)),
     # Both queried off a `.kuva-row` inside createImageRow (:309-310), so the
     # selector is the descendant, not a variable of the same name elsewhere.
     Site("edit.js", "poistaButton", ".kuva-row .poista-button", ("edit",)),

@@ -491,7 +491,7 @@
       var rows = movableRows.filter(function (entry) {
         return entry.row !== drag.row;
       });
-      drag.line.hidden = !rows.length;
+      drag.line.style.display = rows.length ? "" : "none";
       if (!rows.length) {
         drag.gap = null;
         return;
@@ -532,7 +532,7 @@
       markSection(drag, target);
       if (target) {
         drag.gap = null;
-        drag.line.hidden = true;
+        drag.line.style.display = "none";
       } else {
         placeLine(drag, drag.y);
       }

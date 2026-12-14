@@ -843,7 +843,6 @@ body {
   border-radius: 50%;
   background: #a3401f;
 }
-.block-insert-line[hidden] { display: none; }
 .block-ghost {
   position: fixed;
   z-index: 50;
