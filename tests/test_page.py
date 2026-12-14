@@ -32,6 +32,7 @@ from tests.test_page_v2 import (
     HEADER_MATRIX,
     HIDEABLE_CASES,
     V1_TEMPLATE,
+    V2_TEMPLATE,
     assert_blocks_render_in_stored_order,
     assert_button_block_href_per_target,
     assert_card_inks,
@@ -1238,3 +1239,117 @@ def test_link_block_stands_on_its_own_line(app):
     hero = dict(p_v for at, selectors, body in rules if not at and ".hero .block-link" in selectors
                 for p_v in _declarations(body))
     assert hero.get("margin-left") == "auto" and hero.get("margin-right") == "auto", hero
+
+
+# --- block flow grouping, unset picture, escaping (LLM-COP-115) ---------------
+# Rendering rules of app/templates/_blocks.html's flow() that LLM-COP-106
+# changed and no test above pins: which drawn blocks share a row, a picture
+# with no stored image, and autoescaping of plain block text.
+
+CTA_ROW = re.compile(r'<div class="cta-row block-cta-row">(.*?)</div>', re.DOTALL)
+
+
+def url_button(text, href="https://example.fi/"):
+    return {"type": "button", "text": text, "target": "url", "href": href}
+
+
+def test_consecutive_buttons_share_one_cta_row(app):
+    """LLM-COP-115 test 1, V1: consecutive drawn buttons share one .cta-row,
+    a heading splits them, a url button with no href between two drawn ones
+    does not, and the hero's two built-in openers share one row. Planted
+    defects this catches: `{%- if row -%}` for `row and row != before`
+    (each button its own row); `_row` answering "" for a button (no row);
+    rows read from every stored block instead of the drawn ones (the unset
+    button splits the row)."""
+    set_blocks(app, "palvelut", [
+        url_button("Ensimmäinen"),
+        {"type": "button", "text": "Postiin", "target": "email", "href": "a@example.fi"},
+        {"type": "heading", "text": "Välissä"},
+        url_button("Viimeinen"),
+    ])
+    markup = band_markup(render_public(app, V1_TEMPLATE), "palvelut")
+    rows = CTA_ROW.findall(markup)
+    assert markup.count('class="cta-row') == 2, markup
+    assert [row.count('class="button secondary') for row in rows] == [2, 1], rows
+    assert "Ensimmäinen" in rows[0] and "Postiin" in rows[0]
+    assert "Viimeinen" in rows[1]
+
+    set_blocks(app, "palvelut", [
+        url_button("Ensimmäinen"), url_button("Ei osoitetta", href=""),
+        url_button("Viimeinen"),
+    ])
+    markup = band_markup(render_public(app, V1_TEMPLATE), "palvelut")
+    rows = CTA_ROW.findall(markup)
+    assert markup.count('class="cta-row') == len(rows) == 1, markup
+    assert "Ensimmäinen" in rows[0] and "Viimeinen" in rows[0]
+    assert "Ei osoitetta" not in rows[0]
+
+    set_blocks(app, "hero", [{"type": "field", "name": "contact_label"},
+                              {"type": "field", "name": "services_label"}])
+    markup = band_markup(render_public(app, V1_TEMPLATE), "hero")
+    rows = CTA_ROW.findall(markup)
+    assert markup.count('class="cta-row') == len(rows) == 1, markup
+    assert 'data-field="contact_label"' in rows[0]
+    assert 'data-field="services_label"' in rows[0]
+
+
+REACH = [{"type": "phone", "text": "040 123 4567"},
+         {"type": "email", "text": "a@example.fi"}]
+
+
+def test_phone_email_share_one_reach_row_v1(app):
+    """LLM-COP-115 test 2, V1: in the hero and the contact section a phone
+    block and an email block sit in one .block-reach row; in palvelut there
+    is no row. Planted defect this catches: page.html's flow call passing
+    False for `reach`, so nothing is grouped."""
+    for kind in ("hero", "yhteydenotto", "palvelut"):
+        set_blocks(app, kind, REACH)
+    html = render_public(app, V1_TEMPLATE)
+    for kind in ("hero", "yhteydenotto"):
+        rows = re.findall(r'<div class="block-reach">(.*?)</div>',
+                          band_markup(html, kind), re.DOTALL)
+        assert len(rows) == 1, (kind, rows)
+        assert rows[0].count('class="block-reach-item') == 2, (kind, rows[0])
+        assert "block-phone" in rows[0] and "block-email" in rows[0], kind
+    markup = band_markup(html, "palvelut")
+    assert markup.count('class="block-reach-item') == 2
+    assert 'class="block-reach"' not in markup
+
+
+@pytest.mark.parametrize("template", [V1_TEMPLATE, V2_TEMPLATE])
+def test_unset_picture_block_draws_nothing(app, template):
+    """LLM-COP-115 test 4, both skins: the picture block the panel's Kuva
+    option inserts, with no stored image, draws no <img> and no picture
+    class, and the headings around it still draw. Planted defect this
+    catches: the `{% if src %}` around the picture's <img> dropped."""
+    set_blocks(app, "palvelut", [
+        {"type": "heading", "text": "Ennen"},
+        {"type": "picture", "image": "", "alt": ""},
+        {"type": "heading", "text": "Jälkeen"},
+    ])
+    markup = band_markup(render_public(app, template), "palvelut")
+    assert "Ennen</h2>" in markup and "Jälkeen</h2>" in markup
+    assert "block-picture" not in markup
+    assert "<img" not in markup
+
+
+STORED_MARKUP = "<img src=x onerror=alert(1)>"
+
+
+@pytest.mark.parametrize("template", [V1_TEMPLATE, V2_TEMPLATE])
+def test_plain_block_text_renders_escaped(app, template):
+    """LLM-COP-115 test 5, both skins: markup stored in a heading, a list
+    item, a link's text and a picture's alt reaches the page only escaped;
+    the validator stores plain block text as typed (app/blocks.py), so
+    autoescaping is the only guard. Planted defects this catches, one per
+    family: `{{ block.text|safe }}` on the heading; `{{ item|safe }}` on a
+    list item."""
+    set_blocks(app, "palvelut", [
+        {"type": "heading", "text": STORED_MARKUP},
+        {"type": "list", "items": [STORED_MARKUP]},
+        {"type": "link", "text": STORED_MARKUP, "href": "https://example.fi/"},
+        {"type": "picture", "image": "d" * 64, "alt": STORED_MARKUP},
+    ])
+    markup = band_markup(render_public(app, template), "palvelut")
+    assert "<img src=x" not in markup
+    assert markup.count("&lt;img src=x onerror=alert(1)&gt;") == 4
