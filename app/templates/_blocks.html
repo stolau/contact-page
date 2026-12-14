@@ -1,0 +1,111 @@
+{#
+  A section's blocks, drawn in the owner's order (LLM-COP-106, the front end
+  of LLM-COP-101). Both skins import this file; app/blocks.py is the
+  vocabulary it draws, and a section whose `blocks` is null never reaches it
+  — page.html and page_v2.html keep their built-in body for that case, byte
+  for byte.
+
+  flow() is the one entry point. It draws every block of p.blocks in stored
+  order and nothing else:
+    - a `field` block is one of today's elements, drawn by the CALLING
+      skin's own field macro (`field`), so it keeps its markup, its
+      data-section/data-field binding and its show/hide switch;
+      section_label is skipped here because each section draws its label in
+      its built-in place, whatever its index;
+    - the eight new types are drawn below, per skin, and carry no
+      data-field: they are not in-place editable (LLM-COP-101, decision 7).
+  A block that draws nothing — switched off, an opener while the contact
+  form is off, a link or button whose address is not set yet — leaves no
+  wrapper behind, so consecutive buttons are grouped into one .cta-row
+  AFTER each block is drawn, and so are consecutive phone and email blocks
+  where the caller asks for that row (`reach`).
+
+  Nothing here reads a name from the page's context: the contact-form
+  switch arrives as `form_off`, because _section_row.html imports page.html
+  without it, and there `not form_off` must still draw the opener. The
+  `skin` argument ("v1" or "v2") picks the class names and the two looks
+  the accepted designs draw.
+#}
+
+{# The class prefix of a new block: `block-heading` on V1, `v2-block-heading`
+   on V2. #}
+{% macro _c(skin, name) -%}
+{{ 'v2-block-' if skin == 'v2' else 'block-' }}{{ name }}
+{%- endmacro %}
+
+{% macro _block(block, p, sid, kind, skin, field, form_off) -%}
+{%- if block.type == 'field' -%}
+  {%- if block.name != 'section_label' %}{{ field(kind, p, sid, block.name, form_off) }}{% endif -%}
+{%- elif block.type == 'heading' -%}
+<h2 class="{{ _c(skin, 'heading') }}">{{ block.text }}</h2>
+{%- elif block.type == 'text' -%}
+<div class="{{ _c(skin, 'text') }}">{{ block.text|render_rich }}</div>
+{%- elif block.type == 'list' -%}
+<ul class="{{ _c(skin, 'list') }}">
+  {%- for item in block['items'] %}<li>{{ item }}</li>{% endfor -%}
+</ul>
+{%- elif block.type == 'picture' -%}
+  {#- A picture whose reference is not a stored image draws nothing: the
+      placeholder is the built-in portrait's, an upload affordance a visitor
+      has no use for. -#}
+  {%- set src = block.image|image_url -%}
+  {%- if src %}<img class="{{ _c(skin, 'picture') }}" src="{{ src }}" alt="{{ block.alt }}">{% endif -%}
+{%- elif block.type == 'link' -%}
+  {%- if block.href %}<a class="{{ _c(skin, 'link') }}" href="{{ block.href }}">{{ block.text }}</a>{% endif -%}
+{%- elif block.type == 'button' -%}
+  {%- if block.target == 'contact' -%}
+    {#- The contact dialog's opener: .cta-contact is the class
+        contact_dialog.html binds, and like every opener it is absent while
+        the owner's contact form is off (LLM-COP-50). -#}
+    {%- if not form_off %}<button type="button" class="button primary cta-contact {{ _c(skin, 'button') }}">{{ block.text }}</button>{% endif -%}
+  {%- else -%}
+    {%- set href = block|block_href -%}
+    {#- A phone button is drawn without an href when its text is not a
+        number, as the contact card's call button is (app/telephone.py);
+        any other target with no address is not set yet and not drawn. -#}
+    {%- if href or block.target == 'phone' %}<a class="button secondary {{ _c(skin, 'button') }}"{% if href %} href="{{ href }}"{% endif %}>{{ block.text }}</a>{% endif -%}
+  {%- endif -%}
+{%- elif block.type == 'phone' -%}
+  {%- set href = block.text|tel_href -%}
+  {%- if skin == 'v2' -%}
+<a class="button secondary v2-block-phone"{% if href %} href="{{ href }}"{% endif %}>Soita {{ block.text }}</a>
+  {%- else -%}
+<p class="block-reach-item block-phone"><span class="block-caption">Puhelin</span><a class="block-reach-value"{% if href %} href="{{ href }}"{% endif %}>{{ block.text }}</a></p>
+  {%- endif -%}
+{%- elif block.type == 'email' -%}
+  {%- if skin == 'v2' -%}
+<p class="v2-block-email"><a{% if block.text %} href="mailto:{{ block.text }}"{% endif %}>{{ block.text }}</a></p>
+  {%- else -%}
+<p class="block-reach-item block-email"><span class="block-caption">Sähköposti</span><a class="block-reach-value"{% if block.text %} href="mailto:{{ block.text }}"{% endif %}>{{ block.text }}</a></p>
+  {%- endif -%}
+{%- endif -%}
+{%- endmacro %}
+
+{# Which row a drawn block joins: a button — a new one, or a built-in
+   opener or link drawn as a button — joins its neighbouring buttons in one
+   .cta-row; phone and email join one row only where the caller asks
+   (`reach`: the hero, and V1's contact section). "" joins nothing. #}
+{% macro _row(block, reach) -%}
+{%- if block.type == 'button' or (block.type == 'field' and block.name in ('contact_label', 'services_label')) -%}
+cta
+{%- elif reach and block.type in ('phone', 'email') -%}
+reach
+{%- endif -%}
+{%- endmacro %}
+
+{% macro flow(p, sid, kind, skin, field, form_off, reach=False) -%}
+{%- set drawn = namespace(items=[]) -%}
+{%- for block in p.blocks -%}
+  {%- set markup = _block(block, p, sid, kind, skin, field, form_off) -%}
+  {%- if markup|trim %}{% set drawn.items = drawn.items + [[_row(block, reach)|string, markup]] %}{% endif -%}
+{%- endfor -%}
+{%- for row, markup in drawn.items -%}
+  {%- set before = loop.previtem[0] if not loop.first else '' -%}
+  {%- set after = loop.nextitem[0] if not loop.last else '' -%}
+  {%- if row and row != before -%}
+    {%- if row == 'cta' %}<div class="cta-row {{ _c(skin, 'cta-row') }}">{% else %}<div class="{{ _c(skin, 'reach') }}">{% endif -%}
+  {%- endif -%}
+  {{ markup }}
+  {%- if row and row != after %}</div>{% endif -%}
+{%- endfor -%}
+{%- endmacro %}

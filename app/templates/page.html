@@ -31,6 +31,84 @@
   <span class="service-title">{{ name }}</span>
   <span class="service-arrow phone-only" aria-hidden="true">→</span>
 </li>
+{%- endmacro %}{% import "_blocks.html" as blocks %}{#
+
+  BLOCK MODE (LLM-COP-106). A section whose `blocks` is a list draws those
+  blocks in that order (app/blocks.py, app/templates/_blocks.html); one
+  whose `blocks` is null draws the built-in body below it, unchanged. Each
+  section macro carries the switch as an `if p.blocks is block_list` tag
+  holding one call, an `else`, the built-in body, and an `endif` followed
+  by the comment "end of the built-in body" — all of it written INLINE
+  around the body, so a null section serves the bytes it
+  served before this existed; tests/test_page.py strips the wrappers and
+  compares. These definitions and the import above sit between tags for the
+  same reason: nothing at the top level of this file may add a byte.
+
+  field_element draws ONE built-in element exactly as the built-in body
+  does — the same tag, class and data-section/data-field pair, behind the
+  same switches — so a field block keeps its in-place binding and the V1/V2
+  binding fence (tests/test_page_v2.py) holds in block mode too. The
+  section label is not drawn by it: block_body draws the label in its
+  built-in place, first, whatever its index in the list. #}{% macro field_element(kind, p, sid, name, form_off) -%}
+{%- if p|shown(name) -%}
+{%- if kind == 'hero' -%}
+  {%- if name == 'kicker' %}<p class="kicker" data-section="{{ sid }}" data-field="kicker">{{ p.kicker }}</p>
+  {%- elif name == 'title' %}<h1 class="main-heading" data-section="{{ sid }}" data-field="title">{{ p.title }}</h1>
+  {%- elif name == 'subtitle' %}<p class="subtitle" data-section="{{ sid }}" data-field="subtitle">{{ p.subtitle }}</p>
+  {%- elif name == 'ingress' %}<p class="intro desktop-only" data-section="{{ sid }}" data-field="ingress">{{ p.ingress|render_rich }}</p>
+  {%- elif name == 'ingress_mobile' %}<p class="intro phone-only" data-section="{{ sid }}" data-field="ingress_mobile">{{ p.ingress_mobile|render_rich }}</p>
+  {%- elif name == 'facts' %}<ul class="fact-cards">{% for fact in p.facts %}{{ fact_card(fact) }}{% endfor %}</ul>
+  {%- elif name == 'contact_label' %}{% if not form_off %}<button type="button" class="button primary cta-contact" data-section="{{ sid }}" data-field="contact_label">{{ p.contact_label }}</button>{% endif %}
+  {%- elif name == 'services_label' %}<a class="button secondary cta-services" href="#{{ anchors['palvelut'] }}" data-section="{{ sid }}" data-field="services_label">{{ p.services_label }}</a>
+  {%- elif name == 'credentials' %}<p class="credentials" data-section="{{ sid }}" data-field="credentials">{{ p.credentials }}</p>
+  {%- endif -%}
+{%- elif kind == 'tietoa' -%}
+  {%- if name == 'nostolause' %}<p class="about-lead" data-section="{{ sid }}" data-field="nostolause">{{ p.nostolause }}</p>
+  {%- elif name == 'leipäteksti' %}<div class="about-body" data-section="{{ sid }}" data-field="leipäteksti">{{ p['leipäteksti']|render_rich }}</div>
+  {%- elif name == 'facts' -%}
+    <p class="about-facts">
+      {%- for fact in p.facts %}{% if not loop.first %} · {% endif %}
+      {%- if fact.label %}<span class="about-fact-label">{{ fact.label }}</span> {% endif -%}
+      <span class="about-fact-value">{{ fact.value }}</span>
+      {%- endfor -%}
+    </p>
+  {%- endif -%}
+{%- elif kind == 'palvelut' -%}
+  {%- if name == 'services' %}<ul class="service-cards">{% for name in p.services %}{{ service_card(name) }}{% endfor %}</ul>
+  {%- elif name == 'more_label' %}<a class="all-services" href="#{{ anchors['palvelut'] }}" data-section="{{ sid }}" data-field="more_label">{{ p.more_label }}</a>
+  {%- endif -%}
+{%- elif kind == 'vastaanottoajat' -%}
+  {%- if name == 'days' -%}
+    <div class="hours">
+    {%- for day in p.days %}<div class="hours-row"><span class="hours-label">{{ day.label }}</span> <span class="hours-value">{{ day.hours }}</span></div>{% endfor -%}
+    </div>
+  {%- elif name == 'booking_note' %}<p class="booking-note" data-section="{{ sid }}" data-field="booking_note">{{ p.booking_note }}</p>
+  {%- endif -%}
+{%- elif kind == 'yhteydenotto' -%}
+  {%- if name == 'body' %}<p class="contact-body" data-section="{{ sid }}" data-field="body">{{ p.body }}</p>
+  {#- The notice stays unbound and resolved, for the reasons the built-in
+      body gives below. #}
+  {%- elif name == 'notice' %}{% set notice = p|contact_notice %}{% if notice %}<p class="contact-notice">{{ notice }}</p>{% endif %}
+  {%- elif name == 'phone' %}<p class="contact-phone" data-section="{{ sid }}" data-field="phone">{{ p.phone }}</p>
+  {%- elif name == 'email' %}<p class="contact-email" data-section="{{ sid }}" data-field="email">{{ p.email }}</p>
+  {%- elif name == 'caveat' %}<p class="contact-caveat" data-section="{{ sid }}" data-field="caveat">{{ p.caveat }}</p>
+  {%- elif name == 'send_label' %}{% if not form_off %}<button type="button" class="button primary cta-contact" data-section="{{ sid }}" data-field="send_label">{{ p.send_label }}</button>{% endif %}
+  {%- endif -%}
+{%- elif kind == 'sijainti' -%}
+  {%- if name == 'address' %}<p class="address" data-section="{{ sid }}" data-field="address">{{ p.address }}</p>{% endif -%}
+{%- endif -%}
+{%- endif -%}
+{%- endmacro %}{#
+
+  A block-mode section's content: the label in its built-in place, then
+  the blocks in one .blocks column. The hero has no label; it and the
+  contact section put consecutive phone and email blocks side by side, as
+  the accepted designs draw them. Nothing is drawn for an empty flow. #}{% macro block_body(kind, p, sid) -%}
+{%- if kind != 'hero' and 'section_label' in p.blocks|selectattr('type', 'equalto', 'field')|map(attribute='name') and p|shown('section_label') -%}
+<p class="section-kicker{% if kind == 'tietoa' %} about-kicker{% endif %}" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>
+{%- endif -%}
+{%- set flow = blocks.flow(p, sid, kind, 'v1', field_element, contact_form_off, kind in ('hero', 'yhteydenotto')) -%}
+{%- if flow|trim %}<div class="blocks{% if kind == 'tietoa' %} about-columns{% endif %}">{{ flow }}</div>{% endif -%}
 {%- endmacro %}
 
 {% macro hero(p, sid='') -%}
@@ -62,7 +140,7 @@
      visitors see it, and the side panel is the switched-off element's
      editor. A list (facts) is one element. A wrapper whose every child is
      off is not drawn either, so nothing leaves an empty gap. #}
-  {% if p|shown('kicker') %}<p class="kicker" data-section="{{ sid }}" data-field="kicker">{{ p.kicker }}</p>{% endif %}
+  {% if p.blocks is block_list %}{{ block_body('hero', p, sid) }}{% else %}{% if p|shown('kicker') %}<p class="kicker" data-section="{{ sid }}" data-field="kicker">{{ p.kicker }}</p>{% endif %}
   {% if p|shown('title') %}<h1 class="main-heading" data-section="{{ sid }}" data-field="title">{{ p.title }}</h1>{% endif %}
   {% if p|shown('subtitle') %}<p class="subtitle" data-section="{{ sid }}" data-field="subtitle">{{ p.subtitle }}</p>{% endif %}
   {% if p|shown('ingress') %}<p class="intro desktop-only" data-section="{{ sid }}" data-field="ingress">{{ p.ingress|render_rich }}</p>{% endif %}
@@ -81,14 +159,14 @@
     {% if p|shown('services_label') %}<a class="button secondary cta-services" href="#{{ anchors['palvelut'] }}" data-section="{{ sid }}" data-field="services_label">{{ p.services_label }}</a>{% endif %}
   </div>
   {% endif %}
-  {% if p|shown('credentials') %}<p class="credentials" data-section="{{ sid }}" data-field="credentials">{{ p.credentials }}</p>{% endif %}
+  {% if p|shown('credentials') %}<p class="credentials" data-section="{{ sid }}" data-field="credentials">{{ p.credentials }}</p>{% endif %}{% endif %}{# end of the built-in body #}
 </section>
 {%- endmacro %}
 
 {% macro tietoa(p, sid='') -%}
 <section id="{{ anchors['tietoa'] }}" class="about" data-section="{{ sid }}" data-kind="tietoa">
   {# Switched-off elements are absent, as in the hero macro (LLM-COP-80). #}
-  {% if p|shown('section_label') %}<p class="section-kicker about-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
+  {% if p.blocks is block_list %}{{ block_body('tietoa', p, sid) }}{% else %}{% if p|shown('section_label') %}<p class="section-kicker about-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
   {% if p|shown('nostolause') or p|shown('leipäteksti') or p|shown('facts') %}
   <div class="about-columns">
     {% if p|shown('nostolause') %}<p class="about-lead" data-section="{{ sid }}" data-field="nostolause">{{ p.nostolause }}</p>{% endif %}
@@ -102,25 +180,25 @@
     </p>
     {% endif %}
   </div>
-  {% endif %}
+  {% endif %}{% endif %}{# end of the built-in body #}
 </section>
 {%- endmacro %}
 
 {% macro palvelut(p, sid='') -%}
 <section id="{{ anchors['palvelut'] }}" class="services" data-section="{{ sid }}" data-kind="palvelut">
-  {% if p|shown('section_label') %}<p class="section-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
+  {% if p.blocks is block_list %}{{ block_body('palvelut', p, sid) }}{% else %}{% if p|shown('section_label') %}<p class="section-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
   {% if p|shown('services') %}
   <ul class="service-cards">
     {% for name in p.services %}{{ service_card(name) }}{% endfor %}
   </ul>
   {% endif %}
-  {% if p|shown('more_label') %}<a class="all-services" href="#{{ anchors['palvelut'] }}" data-section="{{ sid }}" data-field="more_label">{{ p.more_label }}</a>{% endif %}
+  {% if p|shown('more_label') %}<a class="all-services" href="#{{ anchors['palvelut'] }}" data-section="{{ sid }}" data-field="more_label">{{ p.more_label }}</a>{% endif %}{% endif %}{# end of the built-in body #}
 </section>
 {%- endmacro %}
 
 {% macro vastaanottoajat(p, sid='') -%}
 <section id="{{ anchors['vastaanottoajat'] }}" class="hours-section" data-section="{{ sid }}" data-kind="vastaanottoajat">
-  {% if p|shown('section_label') %}<p class="section-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
+  {% if p.blocks is block_list %}{{ block_body('vastaanottoajat', p, sid) }}{% else %}{% if p|shown('section_label') %}<p class="section-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
   {% if p|shown('days') %}
   <div class="hours">
     {% for day in p.days %}
@@ -131,13 +209,13 @@
     {% endfor %}
   </div>
   {% endif %}
-  {% if p|shown('booking_note') %}<p class="booking-note" data-section="{{ sid }}" data-field="booking_note">{{ p.booking_note }}</p>{% endif %}
+  {% if p|shown('booking_note') %}<p class="booking-note" data-section="{{ sid }}" data-field="booking_note">{{ p.booking_note }}</p>{% endif %}{% endif %}{# end of the built-in body #}
 </section>
 {%- endmacro %}
 
 {% macro yhteydenotto(p, sid='') -%}
 <section id="{{ anchors['yhteydenotto'] }}" class="contact" data-section="{{ sid }}" data-kind="yhteydenotto">
-  {% if p|shown('section_label') %}<p class="section-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
+  {% if p.blocks is block_list %}{{ block_body('yhteydenotto', p, sid) }}{% else %}{% if p|shown('section_label') %}<p class="section-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
   {# The contact card's four fields (LLM-COP-25). V2's designs draw them;
      V1 has no address describing them, but the V1/V2 binding fence
      (tests/test_page_v2.py) means a field bound in one template is bound in
@@ -194,14 +272,14 @@
   {% if not contact_form_off and p|shown('send_label') %}
   <button type="button" class="button primary cta-contact"
           data-section="{{ sid }}" data-field="send_label">{{ p.send_label }}</button>
-  {% endif %}
+  {% endif %}{% endif %}{# end of the built-in body #}
 </section>
 {%- endmacro %}
 
 {% macro sijainti(p, sid='') -%}
 <section id="{{ anchors['sijainti'] }}" class="location" data-section="{{ sid }}" data-kind="sijainti">
-  {% if p|shown('section_label') %}<p class="section-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
-  {% if p|shown('address') %}<p class="address" data-section="{{ sid }}" data-field="address">{{ p.address }}</p>{% endif %}
+  {% if p.blocks is block_list %}{{ block_body('sijainti', p, sid) }}{% else %}{% if p|shown('section_label') %}<p class="section-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}
+  {% if p|shown('address') %}<p class="address" data-section="{{ sid }}" data-field="address">{{ p.address }}</p>{% endif %}{% endif %}{# end of the built-in body #}
 </section>
 {%- endmacro %}
 

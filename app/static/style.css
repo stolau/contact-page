@@ -409,6 +409,52 @@ main section { padding: 3.5rem 3rem; max-width: 1100px; margin: 0 auto; }
 .login-submit { width: 100%; }
 .login-footnote { color: var(--muted); font-size: 0.85rem; text-align: center; margin: 0; }
 
+/* Blocks (LLM-COP-106): a section the owner has edited draws its blocks in
+   one .blocks column, in the owner's order (app/templates/_blocks.html).
+   The looks are the accepted cp-main designs': a heading at section scale,
+   text as body copy, a list as one inline row under a hairline, consecutive
+   buttons in one .cta-row, a link underlined in the accent, phone and email
+   as a small-caps caption over the address, and a picture the width of the
+   column. The hero keeps its centring, and there and in the contact section
+   phone and email sit side by side (.block-reach). Built-in elements in the
+   column keep their own classes and look. */
+.blocks { max-width: 44rem; }
+.hero .blocks { max-width: none; }
+.block-heading { font-size: 1.75rem; font-weight: normal; margin: 0 0 1rem; }
+.block-text { margin: 0 0 1.2rem; }
+.block-text p { margin: 0 0 0.8rem; }
+.block-text p:last-child { margin-bottom: 0; }
+.block-list {
+  list-style: none;
+  margin: 0 0 1.2rem;
+  padding: 1rem 0 0;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.8rem;
+}
+.hero .block-list { justify-content: center; }
+.blocks .cta-row { justify-content: flex-start; margin: 0 0 1.2rem; }
+.hero .blocks .cta-row { justify-content: center; }
+.block-link { display: inline-block; margin: 0 0 1.2rem; font-weight: 600; text-decoration: underline; }
+.block-reach { display: flex; flex-wrap: wrap; gap: 0 3rem; }
+.hero .block-reach { justify-content: center; }
+.block-reach-item { margin: 0 0 1.2rem; }
+.block-caption {
+  display: block;
+  font-family: "Helvetica Neue", Arial, sans-serif;
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 0.3rem;
+}
+.block-reach-value { color: var(--ink); font-weight: 600; font-size: 1.05rem; }
+.block-picture { display: block; width: 100%; border-radius: 0.5rem; margin: 0 0 1.2rem; }
+@media (max-width: 720px) {
+  .block-reach { gap: 0 1.6rem; }
+}
+
 /* Phone rendering */
 @media (max-width: 720px) {
   .desktop-only { display: none; }

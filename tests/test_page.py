@@ -30,10 +30,22 @@ from tests.test_page_v2 import (
     HEADER_MATRIX,
     HIDEABLE_CASES,
     V1_TEMPLATE,
+    assert_blocks_render_in_stored_order,
+    assert_button_block_href_per_target,
+    assert_contact_button_block_absent_when_form_off,
+    assert_deleted_element_absent_but_kept,
     assert_header_matrix,
     assert_hero_button_alone,
     assert_hidden_element_absent_rest_stays,
+    assert_hidden_switch_hides_field_blocks,
+    assert_new_blocks_unbound,
     assert_no_empty_wrapper,
+    assert_null_blocks_render_byte_identical,
+    assert_section_label_keeps_its_place,
+    assert_unset_address_block_draws_nothing,
+    band_markup,
+    render_public,
+    set_blocks,
 )
 from tests.test_seed import DURATION
 
@@ -1071,3 +1083,90 @@ def test_header_button_switch_and_form_off(app, form_off, header_hidden, drawn):
 
 def test_hero_contact_hidden_alone_keeps_header_and_dialog(app):
     assert_hero_button_alone(app, V1_TEMPLATE)
+
+
+# --- block mode (LLM-COP-106), V1 ---------------------------------------------
+# The questions are tests/test_page_v2.py's, asked of page.html.
+
+
+def test_null_blocks_renders_byte_identical(app):
+    """LLM-COP-106: an untouched section moves no byte on V1, the default
+    skin and the live owner's page. Planted defect this catches: the wrapper
+    written with a newline after its `else`."""
+    assert_null_blocks_render_byte_identical(app, V1_TEMPLATE)
+
+
+def test_blocks_render_in_stored_order(app):
+    assert_blocks_render_in_stored_order(app, V1_TEMPLATE)
+
+
+@pytest.mark.parametrize("kind", ["tietoa", "palvelut"])
+def test_section_label_keeps_its_place(app, kind):
+    """V1 draws the label first, before the first block, whatever its index."""
+    assert_section_label_keeps_its_place(app, V1_TEMPLATE, kind)
+
+
+def test_deleted_element_is_absent_but_kept(app):
+    assert_deleted_element_absent_but_kept(app, V1_TEMPLATE)
+
+
+def test_contact_button_block_absent_when_form_off(app):
+    assert_contact_button_block_absent_when_form_off(app, V1_TEMPLATE)
+
+
+def test_hidden_switch_still_hides_field_blocks(app):
+    assert_hidden_switch_hides_field_blocks(app, V1_TEMPLATE)
+
+
+def test_button_block_href_per_target(app):
+    assert_button_block_href_per_target(app, V1_TEMPLATE)
+
+
+def test_unset_address_block_draws_nothing(app):
+    """The owner's 2026-12-13 decision, V1."""
+    assert_unset_address_block_draws_nothing(app, V1_TEMPLATE)
+
+
+def test_new_blocks_unbound(app):
+    assert_new_blocks_unbound(app, V1_TEMPLATE)
+
+
+def test_phone_email_block_look_per_skin(app):
+    """V1: a phone block is the caption Puhelin over a tel: link, an email
+    block the caption Sähköposti over a mailto: link; in the hero and the
+    contact section the two sit in one row. Planted defect this catches: the
+    V2 macro (an outlined `Soita` button) used for V1."""
+    reach = [{"type": "phone", "text": "040 123 4567"},
+             {"type": "email", "text": "a@example.fi"}]
+    set_blocks(app, "palvelut", reach)
+    set_blocks(app, "yhteydenotto", reach)
+    html = render_public(app, V1_TEMPLATE)
+    markup = band_markup(html, "palvelut")
+    assert re.search(
+        r'<span class="block-caption">Puhelin</span>'
+        r'<a class="block-reach-value" href="tel:0401234567">040 123 4567</a>',
+        markup)
+    assert re.search(
+        r'<span class="block-caption">Sähköposti</span>'
+        r'<a class="block-reach-value" href="mailto:a@example.fi">a@example.fi</a>',
+        markup)
+    assert "Soita" not in markup
+    assert "block-reach" in band_markup(html, "yhteydenotto")
+    assert 'class="block-reach"' not in markup
+
+
+def test_section_row_preview_renders_block_mode(app, logged_in_admin):
+    """The section list imports page.html with no contact_form_off bound
+    (app/templates/_section_row.html); a block-mode preview still renders,
+    contact button included. Planted defect this catches: attribute access
+    on the unbound name in a block macro."""
+    set_blocks(app, "palvelut", [
+        {"type": "heading", "text": "Esikatselun otsikko"},
+        {"type": "button", "text": "Esikatselun painike", "target": "contact",
+         "href": ""},
+    ])
+    response = logged_in_admin.get("/muokkaa/osiot")
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert "Esikatselun otsikko" in html
+    assert "Esikatselun painike" in html

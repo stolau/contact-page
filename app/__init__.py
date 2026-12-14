@@ -282,6 +282,36 @@ def create_app(instance_path=None):
     app.add_template_filter(resolve_layout_desktop, "layout_desktop")
     app.add_template_filter(resolve_layout_phone, "layout_phone")
 
+    # Block mode (LLM-COP-106): whether a section draws its owner's blocks.
+    # Only a list is; null (the seed's) and a payload with no `blocks` key
+    # draw the built-in body. A Jinja test of its own rather than
+    # `is sequence`, which answers True for an undefined name and for a
+    # mapping, and would put every older payload into block mode.
+    app.jinja_env.tests["block_list"] = lambda value: isinstance(value, list)
+
+    @app.template_filter("block_href")
+    def block_href(block):
+        # Where a button block leads (LLM-COP-101, Q3; app/blocks.py's
+        # BUTTON_TARGETS), built at render: a section's anchor, the dialable
+        # tel: of a number (app/telephone.py, "" when it is not one), a
+        # mailto: or the stored web address. "" means no href — for a
+        # contact button, which opens the dialog instead, and for an address
+        # left empty as "not set yet", which _blocks.html then does not draw.
+        if not isinstance(block, dict):
+            return ""
+        target, href = block.get("target"), block.get("href")
+        if not isinstance(href, str) or href == "":
+            return ""
+        if target == "section":
+            return "#" + ANCHORS[href] if href in ANCHORS else ""
+        if target == "phone":
+            return tel_href(href)
+        if target == "email":
+            return "mailto:" + href
+        if target == "url":
+            return href
+        return ""
+
     @app.template_filter("render_rich")
     def render_rich(value):
         # The one place rich fields become markup. Drafts are sanitized on
