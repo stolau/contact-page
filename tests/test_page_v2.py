@@ -30,11 +30,13 @@ import re
 from html import parser as html_parser
 
 import pytest
-from flask import render_template
+from flask import render_template, render_template_string
 
 from app import db as database
+from app.blocks import DEFAULT_ORDER
 from app.fields import ANCHORS, FIELDS, HIDEABLE, NAV_LABELS
 from app.sections import contact_dialog_copy, site_chrome, visible_sections
+from app.seed import SEED_SECTIONS
 from tests.conftest import (
     PERSONA_PATTERN,
     assert_absent_from_app,
@@ -1721,10 +1723,6 @@ def test_layout_keys_not_on_hero_or_contact(app):
 # below take the template, so tests/test_page.py asks every question of V1
 # with the same code, as LLM-COP-80's fences do.
 
-from flask import render_template_string  # noqa: E402
-
-from app.blocks import DEFAULT_ORDER  # noqa: E402
-from app.seed import SEED_SECTIONS  # noqa: E402
 
 BLOCK_KINDS = tuple(DEFAULT_ORDER)
 
@@ -1736,6 +1734,17 @@ BLOCK_OPEN = re.compile(
     r"\{% if p\.blocks is block_list %\}\{\{ [^{}]+ \}\}\{% else %\}(?=[<{])"
 )
 BLOCK_CLOSE = re.compile(r"(?<=[>}])\{% endif %\}\{# end of the built-in body #\}")
+
+
+# Where each template's block-mode definitions begin and end, and the
+# built-in bytes that follow them (what followed the macro before them at
+# 348e73e, before LLM-COP-106).
+BLOCK_DEFINITIONS = {
+    V1_TEMPLATE: ('{% import "_blocks.html" as blocks %}',
+                  "{% macro block_body(", "\n\n{% macro hero(p, sid='') -%}"),
+    V2_TEMPLATE: ('{% import "_blocks.html" as blocks %}',
+                  "{% macro prose_blocks(", "\n\n{# ---- hero: v2-cp-hero"),
+}
 
 
 def field(name):
@@ -1754,7 +1763,20 @@ def without_block_mode(app, template):
     )
     assert len(BLOCK_OPEN.findall(source)) == len(BLOCK_KINDS), template
     assert len(BLOCK_CLOSE.findall(source)) == len(BLOCK_KINDS), template
-    return BLOCK_CLOSE.sub("", BLOCK_OPEN.sub("", source))
+    source = BLOCK_CLOSE.sub("", BLOCK_OPEN.sub("", source))
+
+    # The block-mode definitions sit at the top level, between two built-in
+    # tags: from the _blocks.html import to the end of the last block-mode
+    # macro. They must touch the built-in bytes on both sides and render to
+    # nothing on their own, so a stray byte anywhere in or around them — the
+    # one place this unit adds bytes outside a wrapper — fails here.
+    first, last, after = BLOCK_DEFINITIONS[template]
+    start = source.index(first)
+    end = source.index("{%- endmacro %}", source.index(last)) + len("{%- endmacro %}")
+    assert source[:start].endswith("{%- endmacro %}"), template
+    assert source[end:].startswith(after), template
+    assert app.jinja_env.from_string(source[start:end]).render() == "", template
+    return source[:start] + source[end:]
 
 
 def render_built_in(app, template):
@@ -1998,8 +2020,10 @@ def assert_new_blocks_unbound(app, template):
 
 
 def test_null_blocks_renders_byte_identical(app):
-    """LLM-COP-106: an untouched section moves no byte on V2. Planted defect
-    this catches: the wrapper written with a newline after its `else`."""
+    """LLM-COP-106: an untouched section moves no byte on V2. Planted defects
+    this catches: the wrapper written with a newline after its `else`; a
+    newline between the built-in macro before the block-mode definitions and
+    their import."""
     assert_null_blocks_render_byte_identical(app, V2_TEMPLATE)
 
 
@@ -2100,7 +2124,7 @@ def test_split_band_blocks_in_text_half(app):
     give_pictures(app, "palvelut")
     set_layout(app, "palvelut", phone="tabs")
     media = re.search(r'<div class="v2-band-media".*?</div></div>',
-                      band_markup(render_public(app, V2_TEMPLATE), "palvelut"), re.S).group(0)
+                      band_markup(render_public(app, V2_TEMPLATE), "palvelut"), re.DOTALL).group(0)
     set_blocks(app, "palvelut", [field("section_label")] + NEW_BLOCKS + [field("services")])
     markup = band_markup(render_public(app, V2_TEMPLATE), "palvelut")
     assert media in markup
@@ -2117,3 +2141,38 @@ def test_split_band_blocks_in_text_half(app):
     copy_start = markup.index('class="v2-band-copy"')
     for text in texts:
         assert markup.index(text) > copy_start, text
+
+
+EMPTY_BLOCKS = [
+    {"type": "heading", "text": " "},
+    {"type": "text", "text": "<p></p>"},
+    {"type": "list", "items": []},
+    {"type": "button", "text": "", "target": "url", "href": "https://example.fi/"},
+    {"type": "button", "text": "Soita nyt", "target": "phone", "href": ""},
+    {"type": "link", "text": "", "href": "https://example.fi/"},
+    {"type": "phone", "text": ""},
+    {"type": "email", "text": ""},
+]
+
+
+def assert_empty_block_draws_nothing(app, template):
+    """A new block whose own content is empty draws no element — no empty
+    heading, text or list, no nameless link or button, no phone button with
+    no number, no caption over nothing — while the blocks around it draw."""
+    around = [{"type": "heading", "text": "Ennen"}]
+    set_blocks(app, "yhteydenotto", around + EMPTY_BLOCKS + [
+        {"type": "heading", "text": "Jälkeen"}])
+    markup = band_markup(render_public(app, template), "yhteydenotto")
+    assert "Ennen" in markup and "Jälkeen" in markup
+    assert markup.count("block-heading") == 2
+    for marker in ("block-text", "block-list", "block-button", "block-link",
+                   "block-phone", "block-email", "Soita", "Puhelin",
+                   "Sähköposti", "cta-row", "reach"):
+        assert marker not in markup, marker
+
+
+def test_empty_block_draws_nothing(app):
+    """V2. Planted defects this catches, one per family: the heading drawn
+    without its text test; the list drawn with no item; the phone button
+    drawn with an empty href; the phone block drawn with no number."""
+    assert_empty_block_draws_nothing(app, V2_TEMPLATE)

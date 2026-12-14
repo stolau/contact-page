@@ -103,12 +103,15 @@
   A block-mode section's content: the label in its built-in place, then
   the blocks in one .blocks column. The hero has no label; it and the
   contact section put consecutive phone and email blocks side by side, as
-  the accepted designs draw them. Nothing is drawn for an empty flow. #}{% macro block_body(kind, p, sid) -%}
+  the accepted designs draw them, and an edited contact section draws its
+  column on the dark card the accepted contact-blocks design shows (the
+  owner's decision on LLM-COP-106; the untouched section has no card).
+  Nothing is drawn for an empty flow. #}{% macro block_body(kind, p, sid) -%}
 {%- if kind != 'hero' and 'section_label' in p.blocks|selectattr('type', 'equalto', 'field')|map(attribute='name') and p|shown('section_label') -%}
 <p class="section-kicker{% if kind == 'tietoa' %} about-kicker{% endif %}" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>
 {%- endif -%}
 {%- set flow = blocks.flow(p, sid, kind, 'v1', field_element, contact_form_off, kind in ('hero', 'yhteydenotto')) -%}
-{%- if flow|trim %}<div class="blocks{% if kind == 'tietoa' %} about-columns{% endif %}">{{ flow }}</div>{% endif -%}
+{%- if flow|trim %}<div class="blocks{% if kind == 'tietoa' %} about-columns{% elif kind == 'yhteydenotto' %} block-card{% endif %}">{{ flow }}</div>{% endif -%}
 {%- endmacro %}
 
 {% macro hero(p, sid='') -%}

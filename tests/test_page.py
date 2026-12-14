@@ -34,6 +34,7 @@ from tests.test_page_v2 import (
     assert_button_block_href_per_target,
     assert_contact_button_block_absent_when_form_off,
     assert_deleted_element_absent_but_kept,
+    assert_empty_block_draws_nothing,
     assert_header_matrix,
     assert_hero_button_alone,
     assert_hidden_element_absent_rest_stays,
@@ -1091,8 +1092,9 @@ def test_hero_contact_hidden_alone_keeps_header_and_dialog(app):
 
 def test_null_blocks_renders_byte_identical(app):
     """LLM-COP-106: an untouched section moves no byte on V1, the default
-    skin and the live owner's page. Planted defect this catches: the wrapper
-    written with a newline after its `else`."""
+    skin and the live owner's page. Planted defects this catches: the wrapper
+    written with a newline after its `else`; a newline between the built-in
+    macro before the block-mode definitions and their import."""
     assert_null_blocks_render_byte_identical(app, V1_TEMPLATE)
 
 
@@ -1170,3 +1172,32 @@ def test_section_row_preview_renders_block_mode(app, logged_in_admin):
     html = response.get_data(as_text=True)
     assert "Esikatselun otsikko" in html
     assert "Esikatselun painike" in html
+
+
+def test_empty_block_draws_nothing(app):
+    """V1. Planted defects this catches, one per family: the heading drawn
+    without its text test; the list drawn with no item; the email caption
+    drawn over nothing."""
+    assert_empty_block_draws_nothing(app, V1_TEMPLATE)
+
+
+def test_edited_contact_section_draws_its_blocks_on_the_card(app):
+    """The owner's decision on LLM-COP-106: on V1 an edited contact section
+    draws its blocks on the dark card the accepted contact-blocks design
+    shows, the label above it as today; an untouched one has no card.
+    Planted defect this catches: the card class written for every kind."""
+    untouched = band_markup(render_public(app, V1_TEMPLATE), "yhteydenotto")
+    assert "block-card" not in untouched
+    set_blocks(app, "yhteydenotto", [
+        {"type": "field", "name": "section_label"},
+        {"type": "phone", "text": "040 123 4567"},
+        {"type": "email", "text": "a@example.fi"},
+    ])
+    set_blocks(app, "palvelut", [{"type": "heading", "text": "Palvelut"}])
+    html = render_public(app, V1_TEMPLATE)
+    markup = band_markup(html, "yhteydenotto")
+    assert markup.count('class="blocks block-card"') == 1
+    card = markup[markup.index('class="blocks block-card"'):]
+    assert "Puhelin" in card and "Sähköposti" in card
+    assert markup.index('data-field="section_label"') < markup.index("block-card")
+    assert "block-card" not in band_markup(html, "palvelut")

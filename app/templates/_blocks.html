@@ -36,14 +36,23 @@
 {% macro _block(block, p, sid, kind, skin, field, form_off) -%}
 {%- if block.type == 'field' -%}
   {%- if block.name != 'section_label' %}{{ field(kind, p, sid, block.name, form_off) }}{% endif -%}
+{#- A new block whose own content is empty — a heading, text, button, link,
+    phone or email with no text, a list with no item — draws nothing, the
+    way an address not set yet does: the panel just added it, and a visitor
+    must never meet an empty heading, a caption over nothing or a button
+    that goes nowhere (the owner's decision on LLM-COP-106). -#}
 {%- elif block.type == 'heading' -%}
-<h2 class="{{ _c(skin, 'heading') }}">{{ block.text }}</h2>
+  {%- if block.text|trim %}<h2 class="{{ _c(skin, 'heading') }}">{{ block.text }}</h2>{% endif -%}
 {%- elif block.type == 'text' -%}
-<div class="{{ _c(skin, 'text') }}">{{ block.text|render_rich }}</div>
+  {%- set rich = block.text|render_rich -%}
+  {%- if rich|striptags|trim %}<div class="{{ _c(skin, 'text') }}">{{ rich }}</div>{% endif -%}
 {%- elif block.type == 'list' -%}
+  {%- set items = block['items']|map('trim')|select|list -%}
+  {%- if items -%}
 <ul class="{{ _c(skin, 'list') }}">
-  {%- for item in block['items'] %}<li>{{ item }}</li>{% endfor -%}
+  {%- for item in items %}<li>{{ item }}</li>{% endfor -%}
 </ul>
+  {%- endif -%}
 {%- elif block.type == 'picture' -%}
   {#- A picture whose reference is not a stored image draws nothing: the
       placeholder is the built-in portrait's, an upload affordance a visitor
@@ -51,8 +60,8 @@
   {%- set src = block.image|image_url -%}
   {%- if src %}<img class="{{ _c(skin, 'picture') }}" src="{{ src }}" alt="{{ block.alt }}">{% endif -%}
 {%- elif block.type == 'link' -%}
-  {%- if block.href %}<a class="{{ _c(skin, 'link') }}" href="{{ block.href }}">{{ block.text }}</a>{% endif -%}
-{%- elif block.type == 'button' -%}
+  {%- if block.href and block.text|trim %}<a class="{{ _c(skin, 'link') }}" href="{{ block.href }}">{{ block.text }}</a>{% endif -%}
+{%- elif block.type == 'button' and block.text|trim -%}
   {%- if block.target == 'contact' -%}
     {#- The contact dialog's opener: .cta-contact is the class
         contact_dialog.html binds, and like every opener it is absent while
@@ -60,19 +69,20 @@
     {%- if not form_off %}<button type="button" class="button primary cta-contact {{ _c(skin, 'button') }}">{{ block.text }}</button>{% endif -%}
   {%- else -%}
     {%- set href = block|block_href -%}
-    {#- A phone button is drawn without an href when its text is not a
-        number, as the contact card's call button is (app/telephone.py);
-        any other target with no address is not set yet and not drawn. -#}
-    {%- if href or block.target == 'phone' %}<a class="button secondary {{ _c(skin, 'button') }}"{% if href %} href="{{ href }}"{% endif %}>{{ block.text }}</a>{% endif -%}
+    {#- A phone button is drawn without an href when its href is typed but
+        is not a number, as the contact card's call button is
+        (app/telephone.py); an empty href, on any target, is not set yet and
+        not drawn. -#}
+    {%- if href or (block.target == 'phone' and block.href|trim) %}<a class="button secondary {{ _c(skin, 'button') }}"{% if href %} href="{{ href }}"{% endif %}>{{ block.text }}</a>{% endif -%}
   {%- endif -%}
-{%- elif block.type == 'phone' -%}
+{%- elif block.type == 'phone' and block.text|trim -%}
   {%- set href = block.text|tel_href -%}
   {%- if skin == 'v2' -%}
 <a class="button secondary v2-block-phone"{% if href %} href="{{ href }}"{% endif %}>Soita {{ block.text }}</a>
   {%- else -%}
 <p class="block-reach-item block-phone"><span class="block-caption">Puhelin</span><a class="block-reach-value"{% if href %} href="{{ href }}"{% endif %}>{{ block.text }}</a></p>
   {%- endif -%}
-{%- elif block.type == 'email' -%}
+{%- elif block.type == 'email' and block.text|trim -%}
   {%- if skin == 'v2' -%}
 <p class="v2-block-email"><a{% if block.text %} href="mailto:{{ block.text }}"{% endif %}>{{ block.text }}</a></p>
   {%- else -%}
