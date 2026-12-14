@@ -49,7 +49,6 @@ from tests.test_page_v2 import (
     assert_section_label_keeps_its_place,
     assert_unset_address_block_draws_nothing,
     band_markup,
-    field,
     render_public,
     set_blocks,
 )
@@ -1285,7 +1284,8 @@ def test_consecutive_buttons_share_one_cta_row(app):
     assert "Ensimmäinen" in rows[0] and "Viimeinen" in rows[0]
     assert "Ei osoitetta" not in rows[0]
 
-    set_blocks(app, "hero", [field("contact_label"), field("services_label")])
+    set_blocks(app, "hero", [{"type": "field", "name": "contact_label"},
+                              {"type": "field", "name": "services_label"}])
     markup = band_markup(render_public(app, V1_TEMPLATE), "hero")
     rows = CTA_ROW.findall(markup)
     assert markup.count('class="cta-row') == len(rows) == 1, markup
