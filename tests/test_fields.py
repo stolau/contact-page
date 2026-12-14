@@ -151,6 +151,7 @@ NEW_FIELD_TAILS = {
         # kind of this table for the reason every tail in it is appended.
         "hidden",
         "blocks",  # LLM-COP-105, the section's blocks
+        "text_align",  # LLM-COP-128, the text alignment
     ],
     "tietoa": [
         "nostolause",
@@ -171,6 +172,7 @@ NEW_FIELD_TAILS = {
         "layout_desktop",  # LLM-COP-89, the split layout
         "layout_phone",
         "blocks",  # LLM-COP-105, the section's blocks
+        "text_align",  # LLM-COP-128, the text alignment
     ],
     "palvelut": [
         "services",
@@ -190,6 +192,7 @@ NEW_FIELD_TAILS = {
         "layout_desktop",  # LLM-COP-89, the split layout
         "layout_phone",
         "blocks",  # LLM-COP-105, the section's blocks
+        "text_align",  # LLM-COP-128, the text alignment
     ],
     "vastaanottoajat": [
         "days",
@@ -209,6 +212,7 @@ NEW_FIELD_TAILS = {
         "layout_desktop",  # LLM-COP-89, the split layout
         "layout_phone",
         "blocks",  # LLM-COP-105, the section's blocks
+        "text_align",  # LLM-COP-128, the text alignment
     ],
     "yhteydenotto": [
         "name_label",
@@ -233,6 +237,7 @@ NEW_FIELD_TAILS = {
         "form_off",
         "hidden",  # LLM-COP-83, see hero
         "blocks",  # LLM-COP-105, the section's blocks
+        "text_align",  # LLM-COP-128, the text alignment
     ],
     "sijainti": [
         "address",
@@ -251,6 +256,7 @@ NEW_FIELD_TAILS = {
         "layout_desktop",  # LLM-COP-89, the split layout
         "layout_phone",
         "blocks",  # LLM-COP-105, the section's blocks
+        "text_align",  # LLM-COP-128, the text alignment
     ],
 }
 
@@ -332,8 +338,9 @@ def test_hideable_names_are_fields():
     """Every switchable name is a key of its own kind, except hero's
     header_contact (the header button, which has no field), none is a
     picture, alt text or chrome key, no name repeats, and every kind carries
-    `hidden`, a list of plain strings with no label — last, or followed only
-    by LLM-COP-89's two layout keys on the four split kinds. Planted defect
+    `hidden`, a list of plain strings with no label — followed by
+    LLM-COP-89's two layout keys on the four split kinds, LLM-COP-105's
+    blocks and LLM-COP-128's text_align. Planted defect
     this catches: `portrait` added to HIDEABLE["hero"]."""
     assert list(HIDEABLE) == list(FIELDS)
     for kind, names in HIDEABLE.items():
@@ -348,6 +355,7 @@ def test_hideable_names_are_fields():
             ["hidden"]
             + (LAYOUT_KEYS if kind in SPLIT_KINDS else [])
             + ["blocks"]  # LLM-COP-105
+            + ["text_align"]  # LLM-COP-128
         )
         assert list(FIELDS[kind])[-len(tail):] == tail, kind
         assert FIELDS[kind]["hidden"] == {"type": "list", "item": "plain"}, kind
@@ -369,8 +377,10 @@ def test_layout_keys_close_the_four_kinds():
     generated form never draws a text box for them. Planted defect this
     catches: a label added for layout_desktop."""
     for kind in SPLIT_KINDS:
-        # Followed only by LLM-COP-105's blocks.
-        assert list(FIELDS[kind])[-4:] == ["hidden"] + LAYOUT_KEYS + ["blocks"], kind
+        # Followed only by LLM-COP-105's blocks and LLM-COP-128's text_align.
+        assert list(FIELDS[kind])[-5:] == (
+            ["hidden"] + LAYOUT_KEYS + ["blocks", "text_align"]
+        ), kind
         for key in LAYOUT_KEYS:
             assert FIELDS[kind][key] == {"type": "plain"}, (kind, key)
     for kind in ("hero", "yhteydenotto"):

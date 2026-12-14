@@ -21,6 +21,7 @@ from flask import Blueprint, current_app, jsonify, render_template, request
 
 from . import auth
 from . import db as database
+from .alignment import TEXT_ALIGN_CHOICES
 from .blocks import BLOCK_TYPES, DEFAULT_ORDER, ELEMENTS
 from .fields import (
     ANCHORS,
@@ -119,6 +120,9 @@ def muokkaa():
         # shapes is: the vocabularies live in app/layouts.py.
         layouts_desktop=LAYOUT_DESKTOP_CHOICES,
         layouts_phone=LAYOUT_PHONE_CHOICES,
+        # The alignment row's choices (LLM-COP-128), passed the way shapes
+        # is: the vocabulary lives in app/alignment.py.
+        text_aligns=TEXT_ALIGN_CHOICES,
         active_style=active_style,
         color_defaults=color_defaults,
     )

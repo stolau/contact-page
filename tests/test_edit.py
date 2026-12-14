@@ -28,6 +28,7 @@ from urllib.parse import urlparse
 import pytest
 
 from app import db as database
+from app.alignment import TEXT_ALIGN_CHOICES
 from app.fields import FIELD_LABELS, FIELDS, HIDEABLE
 from app.layouts import LAYOUT_DESKTOP_CHOICES, LAYOUT_PHONE_CHOICES
 from app.palette import ROLE_TOKENS
@@ -511,6 +512,67 @@ def test_layout_round_trips_draft_route(logged_in_admin, app):
     assert draft["layout_desktop"] == "right"
     assert draft["layout_phone"] == "tabs"
     assert list(draft) == list(FIELDS["palvelut"])
+
+
+def test_bootstrap_ships_alignment_choices(logged_in_admin, app):
+    """GET /muokkaa hands edit.html TEXT_ALIGN_CHOICES from app/alignment.py
+    (LLM-COP-128) as `text_aligns`, the way it hands it the layout
+    vocabularies, and the bootstrap's schema carries the key on every kind,
+    so the panel's row (LLM-COP-129) renders whatever the module names.
+    Planted defects this catches: `text_aligns=` omitted, or bound to a
+    literal list rather than the module's."""
+    from flask import template_rendered
+
+    seen = []
+
+    def record(sender, template, context, **extra):
+        if template.name == "edit.html":
+            seen.append(context)
+
+    template_rendered.connect(record, app)
+    try:
+        response = logged_in_admin.get("/muokkaa")
+        assert response.status_code == 200
+    finally:
+        template_rendered.disconnect(record, app)
+    assert len(seen) == 1
+    assert seen[0]["text_aligns"] is TEXT_ALIGN_CHOICES
+
+    boot = bootstrap_json(response.get_data(as_text=True))
+    for kind in FIELDS:
+        assert boot["fields"][kind]["text_align"] == {"type": "plain"}, kind
+        assert "text_align" not in boot["field_labels"][kind], kind
+
+
+@pytest.mark.parametrize("kind", ["hero", "yhteydenotto", "sijainti"])
+def test_draft_put_round_trips_alignment(logged_in_admin, app, kind):
+    """A draft PUT carrying each choice stores it verbatim, in FIELDS' key
+    order (LLM-COP-128); an unknown string is stored too — the field is
+    `plain` — but the registered `text_align` filter renders it as "".
+    Planted defect this catches: no FIELDS entry, so the PUT 400s on an
+    undeclared key."""
+    stored = []
+    for value in [value for value, _label in TEXT_ALIGN_CHOICES] + ["diagonal"]:
+        payload = copy.deepcopy(SEED_BY_KIND[kind])
+        payload["text_align"] = value
+
+        response = put_draft(logged_in_admin, app, kind, payload)
+        assert response.status_code == 200, (kind, value)
+
+        draft = json.loads(section_row(app, kind)["draft"])
+        assert draft["text_align"] == value, (kind, value)
+        assert list(draft) == list(FIELDS[kind]), (kind, value)
+        stored.append(draft)
+
+    render = app.jinja_env.from_string("[{{ p.text_align|text_align }}]")
+    assert [render.render(p=p) for p in stored] == [
+        "[]",
+        "[left]",
+        "[center]",
+        "[right]",
+        "[justify]",
+        "[]",
+    ]
 
 
 def test_panel_draw_order_for_hero_matches_the_mockup(logged_in_admin):

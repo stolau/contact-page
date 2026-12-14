@@ -86,6 +86,11 @@ SEED_SECTIONS = [
             # app/sectionlist.py's by-value comparison behaves as for every
             # other key, and the page draws what it drew before.
             "blocks": None,
+            # The text alignment (LLM-COP-128): "", Oletus, today's look
+            # (app/alignment.py) — what blank_payload gives, so
+            # app/sectionlist.py's by-value comparison behaves as for every
+            # other key.
+            "text_align": "",
         },
     ),
     (
@@ -151,6 +156,7 @@ SEED_SECTIONS = [
             "layout_desktop": "",
             "layout_phone": "",
             "blocks": None,
+            "text_align": "",
         },
     ),
     (
@@ -174,6 +180,7 @@ SEED_SECTIONS = [
             "layout_desktop": "",
             "layout_phone": "",
             "blocks": None,
+            "text_align": "",
         },
     ),
     (
@@ -196,6 +203,7 @@ SEED_SECTIONS = [
             "layout_desktop": "",
             "layout_phone": "",
             "blocks": None,
+            "text_align": "",
         },
     ),
     (
@@ -236,6 +244,7 @@ SEED_SECTIONS = [
             "form_off": "",
             "hidden": [],
             "blocks": None,
+            "text_align": "",
         },
     ),
     (
@@ -251,6 +260,7 @@ SEED_SECTIONS = [
             "layout_desktop": "",
             "layout_phone": "",
             "blocks": None,
+            "text_align": "",
         },
     ),
 ]

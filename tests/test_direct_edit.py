@@ -777,6 +777,18 @@ for _kind in ("hero", "tietoa", "palvelut", "vastaanottoajat", "yhteydenotto",
         " (LLM-COP-107) is its editor."
     )
 
+# LLM-COP-128's `text_align`, on every kind: a constrained choice, not text.
+for _kind in ("hero", "tietoa", "palvelut", "vastaanottoajat", "yhteydenotto",
+              "sijainti"):
+    EXCLUDED_SCALARS[(_kind, "text_align")] = (
+        "not content — it names how the section's text is aligned"
+        " (app/alignment.py: default, left, centred, right, justified), so"
+        " there is no element on either public page whose text it is. It is"
+        " resolved before it reaches the page, and only ever as a class, so"
+        " an in-place editor would write into a value it cannot read back."
+        " No FIELD_LABELS entry: the panel's button row is its only editor."
+    )
+
 # 51 scalars across the six kinds: LLM-COP-25's ten, LLM-COP-30's two,
 # USR-COP-2's two, USR-COP-4's two and LLM-COP-28's twelve. EXACTLY ONE OF
 # THE TWO COUNTS BELOW MOVES — the excluded one — and the bound one does not.
@@ -848,7 +860,9 @@ BOUND_SCALAR_COUNT = 23
 # LLM-COP-89 excluded the two layout keys on the four split kinds, so it
 # moved by eight, and again no template binds them. LLM-COP-105 excluded
 # `blocks` on all six kinds, so it moved by six, and no template binds it.
-EXCLUDED_SCALAR_COUNT = 43
+# LLM-COP-128 excluded `text_align` on all six kinds, so it moved by six
+# again, and no template binds it.
+EXCLUDED_SCALAR_COUNT = 49
 
 
 def test_every_scalar_field_is_bound_or_excluded(direct_html):
