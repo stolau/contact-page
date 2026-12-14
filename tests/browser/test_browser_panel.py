@@ -2416,6 +2416,39 @@ def test_save_waits_for_a_move_in_flight(page, expect, live_app):
     assert section_draft(live_app, "palvelut")["blocks"][-1]["type"] == "link"
 
 
+def hold_move_behind_a_save(page, to="Palvelut"):
+    """Siirrä the hero's Linkki to `to` while a save of the hero is held, so
+    the move waits for that save; the move's own request is held too.
+    Answers (release the save, the held move requests)."""
+    saves = []
+    page.route(
+        "**/api/sections/*/draft",
+        lambda route: route.continue_() if saves else saves.append(route),
+    )
+    moves = []
+    page.route("**/api/sections/drafts", lambda route: moves.append(route))
+    block_row(page, "link").locator("input[type=text]").first.fill("Varaa")
+    page.click(".tallenna-button")
+    for _ in range(250):
+        if saves:
+            break
+        page.wait_for_timeout(20)
+    assert saves
+    block_row(page, "link").locator(".block-siirra").click()
+    page.locator(".block-move-target", has_text=to).click()
+
+    def release_save():
+        with page.expect_response("**/api/sections/*/draft"):
+            saves[0].continue_()
+        for _ in range(250):
+            if moves:
+                break
+            page.wait_for_timeout(20)
+        assert moves, "the move's request was sent after the save"
+
+    return release_save, moves
+
+
 def hold_move(page, to="Palvelut"):
     """Siirrä the hero's Linkki to `to`, with its one request held."""
     held = []
@@ -2471,6 +2504,10 @@ def test_switch_away_during_a_move_keeps_one_copy(page, expect, live_app):
     added_link(page, expect, "Ajanvaraus")
     held = hold_move(page)
     muut_osiot_row(page, "Vastaanottoajat").click()
+    # The switch waits: opened now, the hero would come back from a stored
+    # copy that still holds the block.
+    assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
+    expect(page.locator(".section-name")).to_have_text("Aloitusosio")
     held[0].continue_()
     expect(page.locator(".section-name")).to_have_text("Vastaanottoajat")
     open_named_section(page, expect, "Aloitusosio")
@@ -2524,10 +2561,11 @@ def test_julkaise_waits_for_a_move(page, expect, live_app):
     page.goto(f"{live_app.base_url}/muokkaa")
     freeze_clock(page)
     added_link(page, expect, "Ajanvaraus")
-    held = hold_move(page)
+    release_save, held = hold_move_behind_a_save(page)
     sent = []
-    page.on("request", lambda r: sent.append(r.url.rsplit("/", 1)[-1]) if r.method in ("PUT", "POST") else None)
+    page.on("request", lambda r: sent.append(r.url.rsplit("/", 1)[-1]) if r.method == "POST" else None)
     page.click(".julkaise-button")
+    release_save()
     assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
     assert "publish" not in sent
     with page.expect_response("**/api/publish"):
@@ -2544,8 +2582,9 @@ def test_leaving_waits_for_a_move(page, expect, live_app):
     page.goto(f"{live_app.base_url}/muokkaa")
     freeze_clock(page)
     added_link(page, expect, "Ajanvaraus")
-    held = hold_move(page)
+    release_save, held = hold_move_behind_a_save(page)
     page.locator(".admin-nav a", has_text="Osiot").click()
+    release_save()
     assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
     assert page.url.endswith("/muokkaa")
     held[0].continue_()
