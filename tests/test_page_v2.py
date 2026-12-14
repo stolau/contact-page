@@ -1938,7 +1938,7 @@ def assert_button_block_href_per_target(app, template):
     """section -> "#<anchor>", phone -> tel: only for a number, email ->
     mailto:, url as stored, contact -> a .cta-contact button, no href."""
     set_blocks(app, "palvelut", [
-        {"type": "button", "text": "Osioon", "target": "section", "href": "sijainti"},
+        {"type": "button", "text": "Osioon", "target": "section", "href": "vastaanottoajat"},
         {"type": "button", "text": "Soittoon", "target": "phone", "href": "040 123 4567"},
         {"type": "button", "text": "Ei numero", "target": "phone", "href": "arkisin"},
         {"type": "button", "text": "Postiin", "target": "email", "href": "a@example.fi"},
@@ -1950,7 +1950,7 @@ def assert_button_block_href_per_target(app, template):
         r'<a class="button secondary[^"]*"(?: href="([^"]*)")?>([^<]*)</a>', markup
     )
     assert {text: href for href, text in links} == {
-        "Osioon": f"#{ANCHORS['sijainti']}",
+        "Osioon": "#vastaanotto",
         "Soittoon": "tel:0401234567",
         "Ei numero": "",
         "Postiin": "mailto:a@example.fi",
