@@ -2377,3 +2377,32 @@ def test_drag_and_move_styles(page, expect, live_app):
     assert computed(menu.locator(".block-move-badge").first, "color") == "rgb(95, 108, 114)"
     assert computed(menu.locator(".block-move-note"), "color") == "rgb(95, 108, 114)"
     assert computed(page.locator(".saving-note"), "display") == "none"
+
+
+def test_save_waits_for_a_move_in_flight(page, expect, live_app):
+    """LLM-COP-120: a save pressed while a move to another section is
+    unanswered is sent only after it, without the moved block — landing
+    first, it would put the block back in the hero. Plant: save() not held
+    behind the move."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    held = []
+    page.route("**/api/sections/drafts", lambda route: held.append(route))
+    puts = []
+    page.on("request", lambda r: puts.append(r) if r.method == "PUT" else None)
+    block_row(page, "link").locator(".block-siirra").click()
+    page.locator(".block-move-target", has_text="Palvelut").click()
+    for _ in range(50):
+        if held:
+            break
+        page.wait_for_timeout(20)
+    assert held, "the move's request was sent"
+    page.click(".tallenna-button")
+    assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
+    assert [r.url.endswith("/draft") for r in puts] == [False]
+    with page.expect_response("**/api/sections/*/draft") as saved:
+        held[0].continue_()
+    assert "link" not in stored_names(json.loads(saved.value.request.post_data)["blocks"])
+    assert "link" not in stored_names(hero_draft(live_app)["blocks"])
+    assert section_draft(live_app, "palvelut")["blocks"][-1]["type"] == "link"
