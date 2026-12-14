@@ -1353,8 +1353,7 @@ def test_switch_writes_declaration_order(page, expect, live_app):
     shown and Piilossa while off, the row's text box keeps its text, and
     toggling Painike 2 THEN Yläotsikko stores `hidden` in HIDEABLE order,
     not click order. Aloitusosio ends in one switch-only row for the header
-    button. Off then on again stores [] (the badge stays Luonnos: the first
-    edit wrote the block list, LLM-COP-107).
+    button. Off then on again stores [] and the badge is back to Julkaistu.
     The wizard, which draws the same form, draws no switch. Planted defect
     this catches: the switch pushing names in click order."""
     # The page fixture lands on the first-run wizard: it draws the shared
@@ -1421,11 +1420,10 @@ def test_switch_writes_declaration_order(page, expect, live_app):
     with page.expect_response("**/api/sections/*/draft"):
         page.clock.fast_forward("00:03")
     assert hero_draft(live_app)["hidden"] == []
-    # The first edit wrote the hero's block list (LLM-COP-107: an untouched
-    # section materializes on its first edit), so the draft is no longer the
-    # published text even with every switch back on.
-    assert hero_draft(live_app)["blocks"] is not None
-    assert row_badges(page, live_app.base_url)[0] == "Luonnos"
+    # A switch is no list operation, so the block list stays unwritten
+    # (LLM-COP-107) and the section is back to what is published.
+    assert hero_draft(live_app)["blocks"] is None
+    assert row_badges(page, live_app.base_url)[0] == "Julkaistu"
 
 
 # --- LLM-COP-84: the split band's two layout rows ---------------------------
@@ -1785,8 +1783,10 @@ def test_muut_asetukset_keeps_every_other_editor(page, expect, live_app):
 
 def test_untouched_section_saves_nothing(page, expect, live_app):
     """LLM-COP-107: opening and leaving a section writes no PUT and its badge
-    stays Julkaistu; the untouched note is shown, and gone after the first
-    edit. Plant: materializing on open instead of on first edit."""
+    stays Julkaistu; the untouched note is shown. A text edit saves and
+    leaves `blocks` null; the first list operation writes the list and the
+    note goes. Plants: materializing on open; materializing on a row's own
+    edit."""
     puts = []
     page.on("request", lambda r: puts.append(r.url) if r.method == "PUT" else None)
     page.goto(f"{live_app.base_url}/muokkaa")
@@ -1807,9 +1807,15 @@ def test_untouched_section_saves_nothing(page, expect, live_app):
     assert row_badges(page, live_app.base_url)[0] == "Julkaistu"
 
     panel_input(page, "Yläotsikko").fill("ENSIMMÄINEN")
+    autosave_now(page)
+    assert hero_draft(live_app)["kicker"] == "ENSIMMÄINEN"
+    assert hero_draft(live_app)["blocks"] is None
+    expect(note).to_be_visible()
+
+    block_row(page, "kicker").locator(".block-down").click()
     expect(note).to_have_count(0)
     autosave_now(page)
-    assert stored_names(hero_draft(live_app)["blocks"])[0] == "kicker"
+    assert stored_names(hero_draft(live_app)["blocks"])[:2] == ["title", "kicker"]
 
 
 def test_wizard_has_no_block_rows(page, expect, live_app):
@@ -1834,6 +1840,10 @@ def test_inserted_link_without_address_saves_quietly(page, expect, live_app):
     page.goto(f"{live_app.base_url}/muokkaa")
     freeze_clock(page)
     add_after(page, "title", "Linkki")
+    # The insert's own save first, so the text below travels in a PUT of
+    # its own: a panel holding back edits while the href is empty would
+    # never send it.
+    autosave_now(page)
     link = block_row(page, "link")
     link.locator("input[type=text]").first.fill("Ajanvaraus")
     # Not marked while it waits for the save either.
@@ -1927,3 +1937,24 @@ def test_block_list_styles(page, expect, live_app):
     picture = block_row(page, "picture")
     assert computed(picture.locator(".block-picture-input"), "display") == "none"
     assert computed(page.locator(".save-failed-note"), "display") == "none"
+
+
+def test_refusal_after_a_switch_marks_no_row_of_the_new_section(page, expect, live_app):
+    """LLM-COP-107: a refused save that settles after the owner has opened
+    another section marks no row there (its index is the old section's);
+    the chip still says the save failed. Plant: showErrors without the
+    open-section guard."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    add_after(page, "title", "Painike")
+    row = block_row(page, "button")
+    row.locator("input[type=text]").first.fill("Kirjoita")
+    row.locator('.block-target[data-target="email"]').click()
+    row.locator("input[placeholder='nimi@esimerkki.fi']").fill("ei-osoite")
+    # The switch flushes the hero's pending save; its 400 lands after.
+    with page.expect_response("**/api/sections/*/draft") as response:
+        open_named_section(page, expect, "Tietoa minusta")
+    assert response.value.status == 400
+    expect(page.locator(".save-failed-note")).to_be_visible()
+    expect(page.locator(".block-row-error")).to_have_count(0)
+    expect(page.locator(".block-error-text")).to_have_count(0)

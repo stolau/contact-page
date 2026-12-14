@@ -13,8 +13,10 @@
  * controls are drawn here and write the block object itself.
  *
  * Untouched (`blocks: null`): the rows are the kind's DEFAULT_ORDER and the
- * draft is not written until the first edit, which materializes that list —
- * so opening a section never dirties it.
+ * list is not written until it is first changed — an insert, a move, a
+ * delete or a re-add materializes it. Opening a section never dirties it,
+ * and a text or switch edit leaves `blocks` null, so switching an element
+ * off and on again leaves the section as published (LLM-COP-80).
  *
  * The list operations below are pure: no DOM, nothing but the arrays they
  * are handed (tests/js/blocks-panel.test.js). createBlocksPanel is the view;
@@ -203,7 +205,7 @@
     var openMenu = null;
 
     // The list the rows stand for: the stored one, or, untouched, the
-    // default one — drawn, never written until the first edit.
+    // default one — drawn, never written until the list is first changed.
     var shadow = null;
     function list() {
       if (Array.isArray(draft.blocks)) return draft.blocks;
@@ -211,13 +213,9 @@
       return shadow;
     }
 
-    // Any edit of an untouched section writes its default list first.
+    // A row's own edit: text, a switch, a new block's controls. It needs
+    // no list — the page draws `blocks: null` as today — so it writes none.
     function edited() {
-      if (!Array.isArray(draft.blocks)) {
-        materialize(kind, draft, defaultOrder);
-        var note = mount.querySelector(".blocks-untouched-note");
-        if (note) note.remove();
-      }
       onChange();
     }
 

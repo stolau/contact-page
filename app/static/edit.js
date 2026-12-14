@@ -120,9 +120,14 @@
   // says the save failed either way (LLM-COP-107).
   var BLOCK_ERROR = /^lohko (\d+): (.*)$/;
 
-  function showErrors(errors) {
+  // `section` is the one whose save failed: its row is marked, and its box
+  // filled, only while it is still the open one — a refusal that settles
+  // after a switch must not mark the newly opened section's rows. The chip
+  // shows either way: a save did fail.
+  function showErrors(errors, section) {
     savedNote.hidden = true;
     saveFailedNote.hidden = false;
+    if (section && section !== sections[current]) return;
     var names = Object.keys(errors);
     var match = BLOCK_ERROR.exec(errors.blocks || "");
     if (match && blocksPanel && blocksPanel.markError(Number(match[1]) - 1, match[2])) {
@@ -188,7 +193,7 @@
       }
       return response.json().then(function (data) {
         if (!response.ok) {
-          showErrors(data.errors || {});
+          showErrors(data.errors || {}, section);
           return;
         }
         // The section may have been switched while the PUT was in
