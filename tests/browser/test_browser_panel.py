@@ -2304,6 +2304,7 @@ def test_saving_note_shows_while_a_write_is_on_the_wire(page, expect, live_app):
     note = page.locator(".saving-note")
     expect(note).to_be_visible()
     expect(note).to_have_text("Tallennetaan…")
+    assert computed(note, "display") == "inline-flex"
     assert computed(note, "background-color", "::before") == "rgb(163, 64, 31)"
     expect(page.locator(".draft-saved-note")).to_be_hidden()
     for _ in range(50):
@@ -2313,3 +2314,66 @@ def test_saving_note_shows_while_a_write_is_on_the_wire(page, expect, live_app):
     held[0].continue_()
     expect(page.locator(".draft-saved-note")).to_be_visible()
     expect(note).to_be_hidden()
+
+
+def test_drag_and_move_styles(page, expect, live_app):
+    """LLM-COP-120: the rules the drag and the Siirrä menu stand on, as the
+    browser computes them — the grip, the ghost, the held drag, the hidden
+    line over a section, the drop row's badge, the refused row's words, the
+    menu. Plants: each rule removed from edit.css."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    assert computed(page.locator(".block-list"), "position") == "relative"
+    grip = block_row(page, "subtitle").locator(".block-grip")
+    assert computed(grip, "cursor") == "grab"
+    assert computed(grip, "touch-action") == "none"
+    assert computed(grip, "border-top-style") == "solid"
+    added_link(page, expect, "Ajanvaraus")
+
+    x = press_grip(page, "link")
+    ghost = page.locator(".block-ghost")
+    assert computed(ghost, "position") == "fixed"
+    assert computed(ghost, "pointer-events") == "none"
+    assert computed(ghost, "display") == "flex"
+    assert computed(ghost.locator(".block-ghost-label"), "color") == "rgb(95, 108, 114)"
+    assert computed(ghost.locator(".block-ghost-refused-mark"), "display") == "none"
+    assert computed(page.locator("body"), "user-select") == "none"
+    assert computed(page.locator("body"), "cursor") == "grabbing"
+    head = block_row(page, "link").locator(".block-head")
+    assert computed(head, "visibility") == "hidden"
+    line = page.locator(".block-list .block-insert-line")
+    assert computed(line, "position") == "absolute"
+    assert computed(line, "background-color", "::before") == "rgb(163, 64, 31)"
+    target = drag_onto_section(page, x, "Palvelut")
+    expect(target).to_have_class(re.compile("muut-osiot-drop"))
+    assert computed(line, "display") == "none"
+    assert computed(target, "background-color") == "rgb(251, 239, 234)"
+    assert computed(target.locator(".muut-osiot-badge"), "display") == "none"
+    assert computed(target.locator(".muut-osiot-chevron"), "display") == "none"
+    page.keyboard.press("Escape")
+    expect(ghost).to_have_count(0)
+
+    x = press_grip(page, "contact_label")
+    target = drag_onto_section(page, x, "Palvelut")
+    expect(target).to_have_class(re.compile("muut-osiot-refused"))
+    assert computed(target, "flex-wrap") == "wrap"
+    note = target.locator(".muut-osiot-refused-note")
+    assert computed(note, "color") == "rgb(163, 64, 31)"
+    assert computed(note, "flex-basis") == "100%"
+    assert computed(note.locator(".muut-osiot-refused-mark"), "margin-right") != "0px"
+    assert computed(page.locator(".block-ghost .block-ghost-switch"), "font-weight") == "700"
+    page.keyboard.press("Escape")
+
+    block_row(page, "link").locator(".block-siirra").focus()
+    page.keyboard.press("Enter")
+    menu = page.locator(".block-move-menu")
+    assert computed(menu, "border-top-style") == "solid"
+    assert computed(menu.locator(".block-move-title"), "text-transform") == "uppercase"
+    target = menu.locator(".block-move-target").first
+    assert computed(target, "display") == "flex"
+    assert computed(target, "outline-style") == "solid"  # focused by the keyboard path
+    assert computed(menu.locator(".block-move-target").nth(1), "margin-top") != "0px"
+    assert computed(menu.locator(".block-move-name").first, "flex-grow") == "1"
+    assert computed(menu.locator(".block-move-badge").first, "color") == "rgb(95, 108, 114)"
+    assert computed(menu.locator(".block-move-note"), "color") == "rgb(95, 108, 114)"
+    assert computed(page.locator(".saving-note"), "display") == "none"
