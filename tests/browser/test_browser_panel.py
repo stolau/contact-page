@@ -1840,6 +1840,8 @@ def test_inserted_link_without_address_saves_quietly(page, expect, live_app):
     page.goto(f"{live_app.base_url}/muokkaa")
     freeze_clock(page)
     add_after(page, "title", "Linkki")
+    # Not marked as inserted, before any save could clear a mark.
+    expect(block_row(page, "link")).not_to_have_class(re.compile("block-row-error"))
     # The insert's own save first, so the text below travels in a PUT of
     # its own: a panel holding back edits while the href is empty would
     # never send it.
