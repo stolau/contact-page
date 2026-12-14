@@ -17,6 +17,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import auth, messages, passwords, security, totp
 from . import db as database
+from .alignment import resolve_text_align
 from .direct_edit import bp as direct_edit_bp
 from .edit import bp as edit_bp
 from .fields import ANCHORS, NAV_LABELS
@@ -281,6 +282,12 @@ def create_app(instance_path=None):
     # after the field as image_shape is: `p.layout_desktop|layout_desktop`.
     app.add_template_filter(resolve_layout_desktop, "layout_desktop")
     app.add_template_filter(resolve_layout_phone, "layout_phone")
+
+    # A section's text alignment (LLM-COP-128), resolved from the stored
+    # value and never trusted raw (app/alignment.py). Registered here for
+    # the reason contact_notice's registration gives above, and named after
+    # the field as image_shape is: `p.text_align|text_align`.
+    app.add_template_filter(resolve_text_align, "text_align")
 
     # Block mode (LLM-COP-106): whether a section draws its owner's blocks.
     # Only a list is; null (the seed's) and a payload with no `blocks` key

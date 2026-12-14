@@ -217,9 +217,10 @@ def test_block_keys_are_stored_in_declared_order_whatever_the_wire_says(
     assert response.status_code == 200
 
     draft = row_of(app, "hero")["draft"]
+    # LLM-COP-128's text_align is the one key declared after blocks.
     assert draft.endswith(
         '"blocks": [{"type": "button", "text": "Ota yhteyttä",'
-        ' "target": "contact", "href": ""}]}'
+        ' "target": "contact", "href": ""}], "text_align": ""}'
     )
     assert list(stored_blocks(app, "hero")[0]) == ["type", *BLOCK_TYPES["button"]]
 
@@ -347,10 +348,12 @@ def test_forty_blocks_and_fifty_items_are_the_caps_not_one_under(
 
 
 def test_blocks_closes_every_kind_unlabelled():
-    """Appended last on every kind, and without a FIELD_LABELS entry, so the
-    generated form (app/static/section-form.js) never draws it."""
+    """Appended last on every kind when it landed — LLM-COP-128's text_align
+    is the one key declared after it since — and without a FIELD_LABELS
+    entry, so the generated form (app/static/section-form.js) never draws
+    it."""
     for kind in FIELDS:
-        assert list(FIELDS[kind])[-1] == "blocks", kind
+        assert list(FIELDS[kind])[-2:] == ["blocks", "text_align"], kind
         assert FIELDS[kind]["blocks"] == {"type": "blocks"}, kind
         assert "blocks" not in FIELD_LABELS[kind], kind
 
@@ -429,7 +432,8 @@ def test_fresh_seed_is_blank_where_it_was(app, logged_in_admin):
     showing it is refused, as before this key existed."""
     for kind, payload in SEED_SECTIONS:
         assert payload["blocks"] == blank_payload(kind)["blocks"], kind
-        assert list(payload)[-1] == "blocks", kind
+        # LLM-COP-128's text_align is the one key seeded after it.
+        assert list(payload)[-2:] == ["blocks", "text_align"], kind
 
     delete_section(app, "sijainti")
     added = logged_in_admin.post(

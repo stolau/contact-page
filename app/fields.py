@@ -132,6 +132,16 @@ FIELDS = {
         # ordering rule above, and each kind's entry below points here. No
         # FIELD_LABELS entry: the generated form must not draw it.
         "blocks": {"type": "blocks"},
+        # LLM-COP-128 (back end of LLM-COP-121): how this section's text is
+        # aligned, one choice for PC and phone alike. A `plain` value with a
+        # constrained vocabulary, resolved in Python (app/alignment.py); ""
+        # is today's look. Every kind carries it, appended last by the
+        # ordering rule above, and each kind's entry below points here. On
+        # the hero it aligns the hero section only, not the site-wide keys
+        # parked on this payload. No FIELD_LABELS entry, the image_shape
+        # precedent: the panel's own button row edits it, and a generated
+        # text box must not.
+        "text_align": {"type": "plain"},
     },
     "tietoa": {
         "nostolause": {"type": "plain"},
@@ -185,6 +195,8 @@ FIELDS = {
         "layout_phone": {"type": "plain"},
         # LLM-COP-105: the section's blocks — see hero.blocks.
         "blocks": {"type": "blocks"},
+        # LLM-COP-128: text alignment — see hero.text_align.
+        "text_align": {"type": "plain"},
     },
     "palvelut": {
         "services": {"type": "list", "item": "plain"},
@@ -204,6 +216,8 @@ FIELDS = {
         "layout_phone": {"type": "plain"},
         # LLM-COP-105: the section's blocks — see hero.blocks.
         "blocks": {"type": "blocks"},
+        # LLM-COP-128: text alignment — see hero.text_align.
+        "text_align": {"type": "plain"},
     },
     "vastaanottoajat": {
         "days": {"type": "list", "item": {"label": "plain", "hours": "plain"}},
@@ -220,6 +234,8 @@ FIELDS = {
         "layout_phone": {"type": "plain"},
         # LLM-COP-105: the section's blocks — see hero.blocks.
         "blocks": {"type": "blocks"},
+        # LLM-COP-128: text alignment — see hero.text_align.
+        "text_align": {"type": "plain"},
     },
     "yhteydenotto": {
         "name_label": {"type": "plain"},
@@ -258,6 +274,8 @@ FIELDS = {
         "hidden": {"type": "list", "item": "plain"},
         # LLM-COP-105: the section's blocks — see hero.blocks.
         "blocks": {"type": "blocks"},
+        # LLM-COP-128: text alignment — see hero.text_align.
+        "text_align": {"type": "plain"},
     },
     "sijainti": {
         "address": {"type": "plain"},
@@ -273,6 +291,8 @@ FIELDS = {
         "layout_phone": {"type": "plain"},
         # LLM-COP-105: the section's blocks — see hero.blocks.
         "blocks": {"type": "blocks"},
+        # LLM-COP-128: text alignment — see hero.text_align.
+        "text_align": {"type": "plain"},
     },
 }
 

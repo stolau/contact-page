@@ -979,6 +979,7 @@ def test_a_section_reaches_the_public_page_once_it_has_real_content(
     # off, by the same rule. LLM-COP-89 appended the two layout keys to the
     # split kinds: "" here, today's look, by the same rule. LLM-COP-105
     # appended `blocks` to every kind: null here, the built-in layout.
+    # LLM-COP-128 appended `text_align` to every kind: "" here, Oletus.
     assert logged_in_admin.put(
         f"/api/sections/{section_id}/draft",
         json={
@@ -991,6 +992,7 @@ def test_a_section_reaches_the_public_page_once_it_has_real_content(
             "layout_desktop": "",
             "layout_phone": "",
             "blocks": None,
+            "text_align": "",
         },
         headers=JSON_ACCEPT,
     ).status_code == 200
