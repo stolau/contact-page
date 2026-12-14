@@ -776,5 +776,6 @@ body {
   color: #a3261e;
   font-size: 0.85rem;
   font-weight: 700;
+  white-space: nowrap;
 }
 .save-failed-note[hidden] { display: none; }
