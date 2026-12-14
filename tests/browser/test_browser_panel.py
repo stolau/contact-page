@@ -2813,6 +2813,30 @@ def test_successful_move_keeps_the_focus_in_another_row(page, expect, live_app):
     assert hero_draft(live_app)["subtitle"] == value
 
 
+def test_successful_move_keeps_the_caret_in_a_rich_text_field(page, expect, live_app):
+    """LLM-COP-120 review 4 (r4_a): typing at the end of a Teksti block's
+    rich-text field while a move is on the wire goes on at the same place
+    after the answer redraws the list. Plant: the rich-text caret not put
+    back (the focus lands at the field's start)."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    add_after(page, "link", "Teksti")
+    editor = block_row(page, "text").locator(".rich-editor")
+    editor.click()
+    page.keyboard.type("Hello world")
+    autosave_now(page)
+    held = hold_move(page)
+    editor.click()
+    page.keyboard.press("End")
+    page.keyboard.type("X")
+    with page.expect_response("**/api/sections/drafts"):
+        held[0].continue_()
+    expect(block_row(page, "link")).to_have_count(0)
+    page.keyboard.type("YZ")
+    assert block_row(page, "text").locator(".rich-editor").inner_text().strip() == "Hello worldXYZ"
+
+
 def test_picture_block_upload_stores_its_reference(page, expect, live_app):
     """LLM-COP-116 (covers LLM-COP-107): a picture block's upload writes the
     stored reference onto that block — `block.image = result.ref;` then

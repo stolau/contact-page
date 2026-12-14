@@ -1020,8 +1020,42 @@
           start: active.selectionStart,
           end: active.selectionEnd
         };
+        // A rich-text field has no selectionStart: its caret is kept as
+        // character offsets from the field's start.
+        var selection = window.getSelection();
+        if (active.isContentEditable && selection.rangeCount &&
+            active.contains(selection.anchorNode)) {
+          place.rich = {
+            anchor: textOffset(active, selection.anchorNode, selection.anchorOffset),
+            focus: textOffset(active, selection.focusNode, selection.focusOffset)
+          };
+        }
       });
       return place;
+    }
+
+    function textOffset(root, node, offset) {
+      var range = document.createRange();
+      range.selectNodeContents(root);
+      range.setEnd(node, offset);
+      return range.toString().length;
+    }
+
+    // The text node and offset `chars` characters into `root`: the inverse
+    // of textOffset, counting the same text nodes.
+    function pointAt(root, chars) {
+      var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      var node = walker.nextNode();
+      var last = null;
+      while (node) {
+        if (chars <= node.data.length) return { node: node, offset: chars };
+        chars -= node.data.length;
+        last = node;
+        node = walker.nextNode();
+      }
+      return last
+        ? { node: last, offset: last.data.length }
+        : { node: root, offset: root.childNodes.length };
     }
 
     function restoreFocus(place) {
@@ -1033,6 +1067,12 @@
         field.focus();
         if (typeof place.start === "number" && field.setSelectionRange) {
           field.setSelectionRange(place.start, place.end);
+        } else if (place.rich && field.isContentEditable) {
+          var anchor = pointAt(field, place.rich.anchor);
+          var focus = pointAt(field, place.rich.focus);
+          window.getSelection().setBaseAndExtent(
+            anchor.node, anchor.offset, focus.node, focus.offset
+          );
         }
       });
     }
