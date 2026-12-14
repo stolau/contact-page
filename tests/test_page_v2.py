@@ -28,18 +28,22 @@ says.
 import json
 import re
 from html import parser as html_parser
+from pathlib import Path
 
 import pytest
-from flask import render_template
+from flask import render_template, render_template_string
 
 from app import db as database
+from app.blocks import DEFAULT_ORDER
 from app.fields import ANCHORS, FIELDS, HIDEABLE, NAV_LABELS
 from app.sections import contact_dialog_copy, site_chrome, visible_sections
+from app.seed import SEED_SECTIONS
 from tests.conftest import (
     PERSONA_PATTERN,
     assert_absent_from_app,
     edit_published_payload,
 )
+from tests.test_direct_edit_css import _declarations, _rules
 
 # LLM-COP-32's fences ask the same questions of both skins, so the three
 # instruments are imported rather than retyped — a second copy of
@@ -1712,3 +1716,517 @@ def test_layout_keys_not_on_hero_or_contact(app):
             lambda p: p.update(layout_desktop="full", layout_phone="tabs"),
         )
     assert render_public(app, V2_TEMPLATE) == baseline
+
+
+# --- block mode (LLM-COP-106) ------------------------------------------------
+#
+# A section whose `blocks` is a list draws those blocks in that order; one
+# whose `blocks` is null draws the built-in body, byte for byte. The helpers
+# below take the template, so tests/test_page.py asks every question of V1
+# with the same code, as LLM-COP-80's fences do.
+
+
+BLOCK_KINDS = tuple(DEFAULT_ORDER)
+
+# The inline switch each section macro carries (app/templates/page.html's
+# note under service_card). The `else` must be followed at once by the
+# built-in body and the `endif` must follow it at once: any byte between them
+# would be a byte a null section serves that it did not serve before.
+BLOCK_OPEN = re.compile(
+    r"\{% if p\.blocks is block_list %\}\{\{ [^{}]+ \}\}\{% else %\}(?=[<{])"
+)
+BLOCK_CLOSE = re.compile(r"(?<=[>}])\{% endif %\}\{# end of the built-in body #\}")
+
+
+# Where each template's block-mode definitions begin and end, and the
+# built-in bytes that follow them (what followed the macro before them at
+# 348e73e, before LLM-COP-106).
+BLOCK_DEFINITIONS = {
+    V1_TEMPLATE: ('{% import "_blocks.html" as blocks %}',
+                  "{% macro block_body(", "\n\n{% macro hero(p, sid='') -%}"),
+    V2_TEMPLATE: ('{% import "_blocks.html" as blocks %}',
+                  "{% macro prose_blocks(", "\n\n{# ---- hero: v2-cp-hero"),
+}
+
+
+def field(name):
+    return {"type": "field", "name": name}
+
+
+def set_blocks(app, kind, blocks, **extra):
+    edit_published_payload(app, kind, lambda p: p.update(blocks=blocks, **extra))
+
+
+def without_block_mode(app, template):
+    """The template's source with every block-mode switch taken out — the
+    built-in bodies alone, which is what the file held before LLM-COP-106."""
+    source, _filename, _uptodate = app.jinja_env.loader.get_source(
+        app.jinja_env, template
+    )
+    assert len(BLOCK_OPEN.findall(source)) == len(BLOCK_KINDS), template
+    assert len(BLOCK_CLOSE.findall(source)) == len(BLOCK_KINDS), template
+    source = BLOCK_CLOSE.sub("", BLOCK_OPEN.sub("", source))
+
+    # The block-mode definitions sit at the top level, between two built-in
+    # tags: from the _blocks.html import to the end of the last block-mode
+    # macro. They must touch the built-in bytes on both sides and render to
+    # nothing on their own, so a stray byte anywhere in or around them — the
+    # one place this unit adds bytes outside a wrapper — fails here.
+    first, last, after = BLOCK_DEFINITIONS[template]
+    start = source.index(first)
+    end = source.index("{%- endmacro %}", source.index(last)) + len("{%- endmacro %}")
+    assert source[:start].endswith("{%- endmacro %}"), template
+    assert source[end:].startswith(after), template
+    assert app.jinja_env.from_string(source[start:end]).render() == "", template
+    return source[:start] + source[end:]
+
+
+def render_built_in(app, template):
+    """render_public, with the block-mode switches taken out of TEMPLATE."""
+    source = without_block_mode(app, template)
+    with app.test_request_context("/"):
+        conn = database.connect(app.config["DATABASE"])
+        try:
+            context = dict(
+                sections=visible_sections(conn),
+                nav_labels=NAV_LABELS,
+                anchors=ANCHORS,
+                **site_chrome(conn),
+                **contact_dialog_copy(conn),
+            )
+        finally:
+            conn.close()
+        return render_template_string(source, **context)
+
+
+def assert_null_blocks_render_byte_identical(app, template):
+    """For `blocks: null` (and for a payload with no `blocks` key) every
+    section serves exactly the bytes of its built-in body: equal to the same
+    template with the block-mode switches removed, in the seeded state, with
+    switches off, with pictures and layouts set, with the form off."""
+    for kind in BLOCK_KINDS:
+        assert dict(SEED_SECTIONS)[kind]["blocks"] is None, kind
+    assert render_public(app, template) == render_built_in(app, template)
+
+    hide(app, "hero", "kicker", "services_label")
+    hide(app, "tietoa", "facts")
+    hide(app, "yhteydenotto", "phone", "send_label")
+    give_pictures(app, "palvelut", "sijainti")
+    set_layout(app, "tietoa", desktop="full", phone="tabs")
+    set_layout(app, "palvelut", desktop="right", phone="tabs")
+    edit_published_payload(app, "yhteydenotto", lambda p: p.update(form_off="off"))
+    assert render_public(app, template) == render_built_in(app, template)
+
+    for kind in BLOCK_KINDS:
+        edit_published_payload(app, kind, lambda p: p.pop("blocks"))
+    assert render_public(app, template) == render_built_in(app, template)
+
+
+def bound_order(markup):
+    """The field names bound in MARKUP, in document order."""
+    return [name for _sid, name in BINDING.findall(markup)]
+
+
+def assert_blocks_render_in_stored_order(app, template):
+    """Every kind, its elements in the reverse of today's order: the bound
+    elements come out in that order, with the same section id; and new blocks
+    come out in theirs."""
+    before = render_public(app, template)
+    for kind in BLOCK_KINDS:
+        set_blocks(app, kind, [field(n) for n in reversed(DEFAULT_ORDER[kind])])
+    html = render_public(app, template)
+    for kind in BLOCK_KINDS:
+        sid = section_id(before, kind)
+        markup = band_markup(html, kind)
+        drawn = bound_order(markup)
+        assert drawn, kind
+        expected = [n for n in reversed(DEFAULT_ORDER[kind]) if n in drawn]
+        # The label keeps its built-in place (see the test below), so the
+        # order is asked of the rest.
+        assert [n for n in drawn if n != "section_label"] == [
+            n for n in expected if n != "section_label"
+        ], kind
+        assert set(BINDING.findall(markup)) == {(sid, n) for n in drawn}, kind
+
+    set_blocks(app, "palvelut", [
+        {"type": "list", "items": ["Kolmas lohko"]},
+        {"type": "text", "text": "Toinen lohko"},
+        {"type": "heading", "text": "Ensimmäinen lohko"},
+        field("more_label"),
+    ])
+    markup = band_markup(render_public(app, template), "palvelut")
+    positions = [markup.index(s) for s in (
+        "Kolmas lohko", "Toinen lohko", "Ensimmäinen lohko", 'data-field="more_label"'
+    )]
+    assert positions == sorted(positions), positions
+
+
+def assert_section_label_keeps_its_place(app, template, kind):
+    """The label placed LAST is still drawn before the content; deleted from
+    the list it is gone."""
+    rest = [field(n) for n in DEFAULT_ORDER[kind] if n != "section_label"]
+    set_blocks(app, kind, rest + [field("section_label")])
+    markup = band_markup(render_public(app, template), kind)
+    label = markup.index('data-field="section_label"')
+    first = min(markup.index(f'data-field="{b["name"]}"') for b in rest
+                if f'data-field="{b["name"]}"' in markup)
+    assert label < first, kind
+    if template == V2_TEMPLATE:
+        copy_at = markup.index('class="v2-band-copy"')
+        assert label < copy_at, kind
+        for tag, attrs, above in parse(markup):
+            if attrs.get("data-field") == "section_label":
+                assert not any("v2-band-copy" in a.get("class", "") for a in above)
+
+    set_blocks(app, kind, rest)
+    markup = band_markup(render_public(app, template), kind)
+    assert 'data-field="section_label"' not in markup, kind
+    assert 'data-field="' in markup, kind
+
+
+NEW_BLOCKS = [
+    {"type": "heading", "text": "Uusi otsikko"},
+    {"type": "text", "text": "<p>Uusi teksti</p>"},
+    {"type": "list", "items": ["Uusi kohta"]},
+    {"type": "button", "text": "Uusi painike", "target": "url",
+     "href": "https://example.fi/"},
+    {"type": "link", "text": "Uusi linkki", "href": "https://example.fi/a"},
+    {"type": "picture", "image": "d" * 64, "alt": "Uusi kuva"},
+    {"type": "phone", "text": "040 123 4567"},
+    {"type": "email", "text": "uusi@example.fi"},
+]
+
+
+def assert_binding_fence_holds_in_block_mode(app):
+    """tests/test_page_v2.py's set equality, over a block-mode store."""
+    for kind in BLOCK_KINDS:
+        set_blocks(app, kind, NEW_BLOCKS[:3] + [
+            field(n) for n in reversed(DEFAULT_ORDER[kind])
+        ] + NEW_BLOCKS[3:])
+    v1 = bindings(render_public(app, V1_TEMPLATE))
+    v2 = bindings(render_public(app, V2_TEMPLATE))
+    assert v1
+    assert v1 == v2, sorted(v1 ^ v2)
+
+
+def assert_deleted_element_absent_but_kept(app, template):
+    """An element missing from the list is not in the document, and its key
+    still holds its text."""
+    marker = "Poistettu otsikko pysyy tallessa"
+    edit_published_payload(app, "hero", lambda p: p.update(title=marker))
+    set_blocks(app, "hero", [field(n) for n in DEFAULT_ORDER["hero"] if n != "title"])
+    html = render_public(app, template)
+    assert 'data-field="title"' not in html
+    assert marker not in html
+    assert 'data-field="kicker"' in html
+    conn = database.connect(app.config["DATABASE"])
+    try:
+        row = conn.execute(
+            "SELECT published FROM sections WHERE kind = 'hero'"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert json.loads(row["published"])["title"] == marker
+
+
+def assert_contact_button_block_absent_when_form_off(app, template):
+    """A `contact` button is absent while the form is off; a `url` one stays."""
+    set_blocks(app, "palvelut", [
+        {"type": "button", "text": "Avaa lomake", "target": "contact", "href": ""},
+        {"type": "button", "text": "Verkkosivu", "target": "url",
+         "href": "https://example.fi/"},
+    ])
+    on = band_markup(render_public(app, template), "palvelut")
+    assert "Avaa lomake" in on and "Verkkosivu" in on
+    assert re.search(r'<button type="button" class="button primary cta-contact[^"]*">Avaa lomake</button>', on)
+    edit_published_payload(app, "yhteydenotto", lambda p: p.update(form_off="off"))
+    off = band_markup(render_public(app, template), "palvelut")
+    assert "Avaa lomake" not in off
+    assert "Verkkosivu" in off
+
+
+def assert_hidden_switch_hides_field_blocks(app, template):
+    """A field block named in `hidden` is absent (LLM-COP-101, Q2)."""
+    for kind in BLOCK_KINDS:
+        set_blocks(app, kind, [field(n) for n in DEFAULT_ORDER[kind]])
+    hide(app, "tietoa", "nostolause")
+    hide(app, "yhteydenotto", "phone")
+    html = render_public(app, template)
+    assert 'data-field="nostolause"' not in html
+    assert 'data-field="phone"' not in html
+    assert 'data-field="leipäteksti"' in html
+    assert 'data-field="email"' in html
+
+
+def assert_button_block_href_per_target(app, template):
+    """section -> "#<anchor>", phone -> tel: only for a number, email ->
+    mailto:, url as stored, contact -> a .cta-contact button, no href."""
+    set_blocks(app, "palvelut", [
+        {"type": "button", "text": "Osioon", "target": "section", "href": "vastaanottoajat"},
+        {"type": "button", "text": "Soittoon", "target": "phone", "href": "040 123 4567"},
+        {"type": "button", "text": "Ei numero", "target": "phone", "href": "arkisin"},
+        {"type": "button", "text": "Postiin", "target": "email", "href": "a@example.fi"},
+        {"type": "button", "text": "Verkkoon", "target": "url", "href": "https://example.fi/x"},
+        {"type": "button", "text": "Lomakkeeseen", "target": "contact", "href": ""},
+    ])
+    markup = band_markup(render_public(app, template), "palvelut")
+    links = re.findall(
+        r'<a class="button secondary[^"]*"(?: href="([^"]*)")?>([^<]*)</a>', markup
+    )
+    assert {text: href for href, text in links} == {
+        "Osioon": "#vastaanotto",
+        "Soittoon": "tel:0401234567",
+        "Ei numero": "",
+        "Postiin": "mailto:a@example.fi",
+        "Verkkoon": "https://example.fi/x",
+    }
+    contact = re.search(r"<button [^>]*>Lomakkeeseen</button>", markup).group(0)
+    assert "cta-contact" in contact and "href" not in contact
+
+
+def assert_unset_address_block_draws_nothing(app, template):
+    """A link and a section, an email and a url button with href "" draw no
+    element; the blocks around them draw; with an address they draw."""
+    def blocks(href, section, email):
+        return [
+            {"type": "heading", "text": "Ennen"},
+            {"type": "link", "text": "Linkki", "href": href},
+            {"type": "button", "text": "Osio", "target": "section", "href": section},
+            {"type": "button", "text": "Posti", "target": "email", "href": email},
+            {"type": "button", "text": "Verkko", "target": "url", "href": href},
+            {"type": "heading", "text": "Jälkeen"},
+        ]
+    set_blocks(app, "palvelut", blocks("", "", ""))
+    markup = band_markup(render_public(app, template), "palvelut")
+    assert "Ennen" in markup and "Jälkeen" in markup
+    for text in (">Linkki<", ">Osio<", ">Posti<", ">Verkko<"):
+        assert text not in markup, text
+    for href in ('href=""', 'href="#"', 'href="mailto:"'):
+        assert href not in markup, href
+    assert "cta-row" not in markup
+
+    set_blocks(app, "palvelut", blocks("https://example.fi/", "tietoa", "a@example.fi"))
+    markup = band_markup(render_public(app, template), "palvelut")
+    for text in (">Linkki<", ">Osio<", ">Posti<", ">Verkko<"):
+        assert text in markup, text
+
+
+def assert_new_blocks_unbound(app, template):
+    """No new-type block carries data-field."""
+    set_blocks(app, "palvelut", NEW_BLOCKS)
+    markup = band_markup(render_public(app, template), "palvelut")
+    for block in NEW_BLOCKS:
+        text = block.get("text") or block.get("alt") or block["items"][0]
+        assert text.replace("<p>", "").replace("</p>", "") in markup, block
+    assert "data-field" not in markup
+
+
+def test_null_blocks_renders_byte_identical(app):
+    """LLM-COP-106: an untouched section moves no byte on V2. Planted defects
+    this catches: the wrapper written with a newline after its `else`; a
+    newline between the built-in macro before the block-mode definitions and
+    their import."""
+    assert_null_blocks_render_byte_identical(app, V2_TEMPLATE)
+
+
+def test_blocks_render_in_stored_order(app):
+    """LLM-COP-106, V2. Planted defect this catches: DEFAULT_ORDER iterated
+    instead of p.blocks (one plant per family: field blocks, new blocks)."""
+    assert_blocks_render_in_stored_order(app, V2_TEMPLATE)
+
+
+@pytest.mark.parametrize("kind", ["tietoa", "palvelut"])
+def test_section_label_keeps_its_place(app, kind):
+    """LLM-COP-106, V2: the label stays above, and outside, .v2-band-copy.
+    Planted defect this catches: the label drawn in the block loop."""
+    assert_section_label_keeps_its_place(app, V2_TEMPLATE, kind)
+
+
+def test_binding_fence_holds_in_block_mode(app):
+    """LLM-COP-106: V1 and V2 bind the same pairs in block mode. Planted
+    defect this catches: a field block macro in V2 only."""
+    assert_binding_fence_holds_in_block_mode(app)
+
+
+def test_deleted_element_is_absent_but_kept(app):
+    """LLM-COP-106 (Q2), V2. Planted defect this catches: falling back to
+    the built-in body when an element is missing."""
+    assert_deleted_element_absent_but_kept(app, V2_TEMPLATE)
+
+
+def test_contact_button_block_absent_when_form_off(app):
+    assert_contact_button_block_absent_when_form_off(app, V2_TEMPLATE)
+
+
+def test_hidden_switch_still_hides_field_blocks(app):
+    assert_hidden_switch_hides_field_blocks(app, V2_TEMPLATE)
+
+
+def test_button_block_href_per_target(app):
+    assert_button_block_href_per_target(app, V2_TEMPLATE)
+
+
+def test_unset_address_block_draws_nothing(app):
+    """The owner's 2026-12-13 decision, V2."""
+    assert_unset_address_block_draws_nothing(app, V2_TEMPLATE)
+
+
+def test_new_blocks_unbound(app):
+    assert_new_blocks_unbound(app, V2_TEMPLATE)
+
+
+def test_v2_contact_card_one_column_in_block_mode(app):
+    """LLM-COP-101 Q4: an edited contact card is ONE .v2-contact-card with
+    the one-column modifier, its blocks in stored order and no
+    .v2-contact-copy / .v2-contact-actions; null keeps both halves; [] draws
+    no card. Planted defects this catches: block mode still wrapping the
+    actions in .v2-contact-actions; the card drawn for an empty list."""
+    untouched = band_markup(render_public(app, V2_TEMPLATE), "yhteydenotto")
+    assert 'class="v2-contact-copy"' in untouched
+    assert 'class="v2-contact-actions"' in untouched
+    assert "v2-contact-card-single" not in untouched
+
+    order = ["email", "phone", "send_label", "caveat", "body", "section_label"]
+    set_blocks(app, "yhteydenotto", [{"type": "heading", "text": "Kerro"}]
+               + [field(n) for n in order])
+    card = band_markup(render_public(app, V2_TEMPLATE), "yhteydenotto")
+    assert card.count('class="v2-contact-card v2-contact-card-single"') == 1
+    assert "v2-contact-copy" not in card
+    assert "v2-contact-actions" not in card
+    drawn = bound_order(card)
+    assert drawn[0] == "section_label"
+    assert drawn[1:] == [n for n in order if n != "section_label"]
+    assert card.index("section_label") < card.index("Kerro") < card.index('data-field="email"')
+
+    set_blocks(app, "yhteydenotto", [])
+    card = band_markup(render_public(app, V2_TEMPLATE), "yhteydenotto")
+    assert "v2-contact-card" not in card
+    assert f'id="{ANCHORS["yhteydenotto"]}"' in card
+
+
+def test_phone_email_block_look_per_skin_v2(app):
+    """LLM-COP-106, V2: a phone block is an outlined button reading
+    `Soita <number>`; an email block a plain mailto: line."""
+    set_blocks(app, "palvelut", [
+        {"type": "phone", "text": "040 123 4567"},
+        {"type": "email", "text": "a@example.fi"},
+    ])
+    markup = band_markup(render_public(app, V2_TEMPLATE), "palvelut")
+    assert re.search(
+        r'<a class="button secondary v2-block-phone" href="tel:0401234567">'
+        r"Soita 040 123 4567</a>", markup)
+    assert '<a href="mailto:a@example.fi">a@example.fi</a>' in markup
+    assert "Puhelin" not in markup and "Sähköposti" not in markup
+
+
+def test_split_band_blocks_in_text_half(app):
+    """Every block of a split band sits inside .v2-band-copy; the picture half
+    is the built-in one; Välilehdet is still drawn. Planted defect this
+    catches: blocks emitted after .v2-band-copy closes."""
+    give_pictures(app, "palvelut")
+    set_layout(app, "palvelut", phone="tabs")
+    media = re.search(r'<div class="v2-band-media".*?</div></div>',
+                      band_markup(render_public(app, V2_TEMPLATE), "palvelut"), re.DOTALL).group(0)
+    set_blocks(app, "palvelut", [field("section_label")] + NEW_BLOCKS + [field("services")])
+    markup = band_markup(render_public(app, V2_TEMPLATE), "palvelut")
+    assert media in markup
+    assert 'role="tablist"' in markup
+    texts = {"Uusi otsikko", "Uusi teksti", "Uusi kohta", "Uusi painike",
+             "Uusi linkki", "Soita 040 123 4567", "uusi@example.fi"}
+    inside = 0
+    for tag, attrs, above in parse(markup):
+        cls = attrs.get("class", "")
+        if "v2-block-" in cls or "v2-service-list" in cls:
+            assert any("v2-band-copy" in a.get("class", "") for a in above), cls
+            inside += 1
+    assert inside >= len(NEW_BLOCKS)
+    copy_start = markup.index('class="v2-band-copy"')
+    for text in texts:
+        assert markup.index(text) > copy_start, text
+
+
+EMPTY_BLOCKS = [
+    {"type": "heading", "text": " "},
+    {"type": "text", "text": "<p></p>"},
+    {"type": "list", "items": []},
+    {"type": "list", "items": ["", " "]},
+    {"type": "button", "text": "", "target": "url", "href": "https://example.fi/"},
+    {"type": "button", "text": "Soita nyt", "target": "phone", "href": ""},
+    {"type": "link", "text": "", "href": "https://example.fi/"},
+    {"type": "phone", "text": ""},
+    {"type": "email", "text": ""},
+]
+
+
+def assert_empty_block_draws_nothing(app, template):
+    """A new block whose own content is empty draws no element — no empty
+    heading, text or list, no nameless link or button, no phone button with
+    no number, no caption over nothing — while the blocks around it draw."""
+    around = [{"type": "heading", "text": "Ennen"}]
+    set_blocks(app, "yhteydenotto", around + EMPTY_BLOCKS + [
+        {"type": "heading", "text": "Jälkeen"}])
+    markup = band_markup(render_public(app, template), "yhteydenotto")
+    assert "Ennen" in markup and "Jälkeen" in markup
+    assert markup.count("block-heading") == 2
+    for marker in ("block-text", "block-list", "block-button", "block-link",
+                   "block-phone", "block-email", "Soita", "Puhelin",
+                   "Sähköposti", "cta-row", "reach"):
+        assert marker not in markup, marker
+
+
+def test_empty_block_draws_nothing(app):
+    """V2. Planted defects this catches, one per family: the heading drawn
+    without its text test; the list drawn with no item; the list's blank
+    items kept (`block['items']|list` for the trim-and-drop); the phone
+    button drawn with an empty href; the phone block drawn with no number."""
+    assert_empty_block_draws_nothing(app, V2_TEMPLATE)
+
+
+# The inks of the dark contact card, per skin: the rule each stylesheet must
+# carry so that a link — a rich-text one included — and the filled opener are
+# not drawn in an accent walked for the light surfaces (LLM-COP-106).
+CARD_INKS = {
+    V1_TEMPLATE: ("style.css", "block-card", [
+        (".block-card a:not(.button)", "color", "var(--paper)"),
+        (".block-card .button.primary", "box-shadow", "0 0 0 1px var(--paper)"),
+    ]),
+    V2_TEMPLATE: ("style-v2.css", "v2-contact-card", [
+        (".v2-contact-card .v2-block-text a", "color", "var(--v2-rust-fg-navy)"),
+        (".v2-contact-card .button.primary", "box-shadow",
+         "0 0 0 1px var(--v2-rust-ring-navy)"),
+    ]),
+}
+
+
+def assert_card_inks(app, template):
+    """An edited contact section in its default order, plus a text block
+    holding a link, draws the link and the filled send button on the card;
+    and the stylesheet paints both for the card's ground."""
+    sheet, card_class, expected = CARD_INKS[template]
+    set_blocks(app, "yhteydenotto", [
+        {"type": "text", "text": '<p>Lue <a href="https://example.fi/">ohjeet</a> ensin.</p>'},
+    ] + [field(n) for n in DEFAULT_ORDER["yhteydenotto"]])
+    markup = band_markup(render_public(app, template), "yhteydenotto")
+    seen = set()
+    for tag, attrs, above in parse(markup):
+        on_card = any(card_class in a.get("class", "").split() for a in above)
+        if tag == "a" and attrs.get("href") == "https://example.fi/":
+            assert on_card
+            seen.add("link")
+        if attrs.get("data-field") == "send_label":
+            assert on_card and "primary" in attrs["class"].split()
+            seen.add("send")
+    assert seen == {"link", "send"}, seen
+
+    rules = _rules((Path(app.static_folder) / sheet).read_text(encoding="utf-8"))
+    for selector, prop, value in expected:
+        found = [v for at, selectors, body in rules if not at and selector in selectors
+                 for p, v in _declarations(body) if p == prop]
+        assert found and found[-1] == value, (selector, found)
+
+
+def test_contact_card_inks_on_its_dark_ground(app):
+    """V2: a link inside a text block on the navy card takes the navy-walked
+    ink. Planted defect this catches: the `.v2-contact-card .v2-block-text a`
+    selector dropped, which leaves it --v2-rust-fg at 2.2:1."""
+    assert_card_inks(app, V2_TEMPLATE)

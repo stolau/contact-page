@@ -967,7 +967,14 @@ def test_the_direct_edit_fills_that_stay_the_owners_raw_pick():
 # than counted, so the day a new band arrives the failure names the rule that
 # brought it rather than saying nine became ten.
 UNACCOUNTED = {
-    "v1": [(".dialog-backdrop", "rgba(34, 51, 59, 0.55)")],
+    "v1": [
+        (".dialog-backdrop", "rgba(34, 51, 59, 0.55)"),
+        # The card an edited contact section draws its blocks on
+        # (LLM-COP-106): --ink, not an owner role, and no accent text on it —
+        # its inks and links are --paper/--line and a filled button takes a
+        # --paper ring (style.css, .block-card).
+        (".block-card", "var(--ink)"),
+    ],
     "v2": [
         (".brand-avatar", "var(--v2-navy)"),
         (
@@ -1070,9 +1077,10 @@ def test_the_surface_elimination_is_still_exhaustive(filename, surfaces, skin):
 
     MEASURED, by running the filter over the shipped files:
 
-    * style.css — 22 background declarations, of which 11 surface, 4
-      owner-role, 1 transparent and 5 none are dropped, leaving the ONE the
-      V1 comment names: the login dialog's scrim, which carries no text.
+    * style.css — 23 background declarations, of which 11 surface, 4
+      owner-role, 1 transparent and 5 none are dropped, leaving the TWO the
+      V1 comment names: the login dialog's scrim, which carries no text, and
+      LLM-COP-106's .block-card, which carries no accent text.
     * style-v2.css — 30 declarations, of which 7 surface, 4 owner-role, 1
       transparent and 8 none are dropped, leaving the TEN the V2 comment
       lists (re-measured for LLM-COP-84, whose switch added a selected tab

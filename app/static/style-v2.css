@@ -703,6 +703,93 @@ h1, h2 { font-family: var(--v2-serif); color: var(--v2-ink); font-weight: 400; }
   color: #eaf2f8;
 }
 
+/* ---- blocks (LLM-COP-106) -------------------------------------------- */
+
+/* A section the owner has edited draws its blocks in stored order
+   (app/templates/_blocks.html): in a split band's text half, in one
+   .v2-blocks column inside the hero card, and in the contact card as ONE
+   column (.v2-contact-card-single, LLM-COP-101 Q4) with no copy/actions
+   split. The looks are the accepted designs': a serif heading, text as band
+   copy, a list with the accent bar (two columns in a band, one in the
+   card), the contact button filled, any other button and the phone block
+   (`Soita <number>`) outlined, email as a plain line, a link in the
+   accent, and a picture the width of its half or card.
+
+   .v2-blocks is the one column every flow sits in: display: block, so the
+   built-in hero elements' CSS `order` (the phone's reading order) cannot
+   reorder the owner's list, with a link or a button on a line of its own. */
+.v2-blocks { display: block; width: 100%; }
+.v2-blocks > a,
+.v2-blocks > button { display: block; width: fit-content; }
+.v2-hero-card .v2-blocks > a,
+.v2-hero-card .v2-blocks > button,
+.v2-blocks .v2-hero-rule { margin-left: auto; margin-right: auto; }
+.v2-block-heading {
+  margin: 0 0 1.2rem;
+  font-size: clamp(1.7rem, 2.6vw, 2.3rem);
+  line-height: 1.2;
+}
+.v2-block-text { max-width: 46rem; margin: 0 0 1.2rem; }
+.v2-block-text p { margin: 0 0 1rem; }
+.v2-block-text p:last-child { margin-bottom: 0; }
+.v2-block-list {
+  list-style: none;
+  margin: 0 0 1.4rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem 2rem;
+  text-align: left;
+}
+.v2-block-list li {
+  padding-left: 1rem;
+  border-left: 3px solid var(--v2-rust-edge);
+  color: var(--v2-ink);
+}
+.v2-block-cta-row { display: flex; flex-wrap: wrap; gap: 0.9rem; margin: 0 0 1.2rem; }
+.v2-hero-card .v2-block-cta-row { justify-content: center; }
+.v2-blocks > .v2-band-link { margin: 0 0 1.2rem; }
+.v2-block-link { display: inline-block; margin: 0 0 1.2rem; font-size: 0.95rem; font-weight: 600; text-decoration: underline; }
+.v2-block-phone { margin: 0 0 1.2rem; }
+.v2-block-email { margin: 0 0 1.2rem; }
+.v2-block-email a { color: var(--v2-ink); text-decoration: none; }
+.v2-block-picture { display: block; width: 100%; border-radius: 0.6rem; margin: 0 0 1.2rem; }
+.v2-block-reach {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9rem 1.6rem;
+  margin: 0 0 1.2rem;
+}
+.v2-block-reach > * { margin: 0; }
+
+/* The one-column contact card. Its colours are the card's own: the navy
+   ground needs the light inks and the navy-derived accent pair that the
+   built-in card already uses. */
+.v2-contact-card-single { display: block; }
+.v2-contact-card-single .button { display: block; width: min(100%, 27rem); margin: 0 0 1.2rem; padding: 0.85rem 1.5rem; }
+.v2-contact-card-single .v2-blocks { max-width: 40rem; }
+.v2-contact-card-single .cta-row .button { margin: 0; }
+.v2-contact-card-single .v2-contact-action-row { margin: 0 0 1.2rem; }
+.v2-contact-card .v2-block-heading { color: #fff; }
+.v2-contact-card .v2-block-text { color: #c3d5e3; }
+.v2-contact-card .v2-block-list { grid-template-columns: minmax(0, 1fr); }
+.v2-contact-card .v2-block-list li { color: #eaf2f8; border-left-color: var(--v2-rust-edge-navy); }
+.v2-contact-card .v2-block-link,
+.v2-contact-card .v2-block-text a { color: var(--v2-rust-fg-navy); }
+.v2-contact-card .v2-block-email a { color: #dce7f0; }
+.v2-contact-card .v2-block-picture { max-width: 40rem; }
+/* An edited contact card with nothing left in it is not drawn (the accepted
+   empty state), and the band that framed it closes up rather than leaving
+   a tinted gap; its section stays, with its anchor. */
+.v2-contact-band:not(:has(> .v2-contact-card)) { padding: 0; }
+
+@media (max-width: 720px) {
+  .v2-block-list { grid-template-columns: minmax(0, 1fr); }
+  .v2-block-reach { justify-content: flex-start; }
+}
+
 /* ---- footer (v2-cp-section-contact.footer) --------------------------- */
 
 .v2-footer {
