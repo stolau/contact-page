@@ -604,7 +604,17 @@ body {
   border-radius: 0.5rem;
   background: var(--card);
 }
+.block-row { position: relative; }
 .block-row .field { margin-bottom: 0; }
+/* Muokataan rides on the row's top edge rather than in the head: in the
+   head it would push the switch and the buttons aside on focus, under the
+   pointer that is pressing them. */
+.block-head .muokataan-tag {
+  position: absolute;
+  top: -0.6rem;
+  right: 0.6rem;
+  background: var(--card);
+}
 /* One line where the panel is wide enough, as the designs draw it; where
    it is not, the buttons wrap to the right of a second line rather than
    cutting the label, which is what tells two Teksti rows apart. */

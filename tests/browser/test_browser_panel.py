@@ -975,10 +975,9 @@ def test_the_owner_writes_a_notice_switches_it_on_and_off_and_keeps_the_text(
     # style mark and the colour swatches follow.
     expect(page.locator(".ilmoitus-toggle")).not_to_be_checked()
 
-    # The text first, through the generated form's own row. It is drawn LAST
-    # because notice_text is declared last in its kind, which is what puts it
-    # directly above the toggle rather than far from it.
-    panel_input(page, "Ilmoitusteksti").fill(NOTICE_SENTENCE)
+    # The text first, through its own row — since LLM-COP-107 the block
+    # list's Teksti Ilmoitus row, which edits notice_text.
+    panel_input(page, "Ilmoitus").fill(NOTICE_SENTENCE)
     with page.expect_response("**/api/sections/*/draft"):
         page.clock.fast_forward("00:03")
 
@@ -1016,7 +1015,7 @@ def test_the_owner_writes_a_notice_switches_it_on_and_off_and_keeps_the_text(
     public.close()
 
     # THE LINE THE FEATURE IS FOR: the owner's sentence is still in the box.
-    expect(panel_input(page, "Ilmoitusteksti")).to_have_value(NOTICE_SENTENCE)
+    expect(panel_input(page, "Ilmoitus")).to_have_value(NOTICE_SENTENCE)
 
     # And it survives leaving the section and coming back, which is where a
     # value held only in an unsaved DOM node would be lost.
@@ -1025,7 +1024,7 @@ def test_the_owner_writes_a_notice_switches_it_on_and_off_and_keeps_the_text(
     page.locator(".muut-osiot-list li").filter(
         has=page.locator(".muut-osiot-name", has_text="Yhteydenottolomake")
     ).first.click()
-    expect(panel_input(page, "Ilmoitusteksti")).to_have_value(NOTICE_SENTENCE)
+    expect(panel_input(page, "Ilmoitus")).to_have_value(NOTICE_SENTENCE)
     expect(page.locator(".ilmoitus-toggle")).not_to_be_checked()
 
 
@@ -1354,7 +1353,8 @@ def test_switch_writes_declaration_order(page, expect, live_app):
     shown and Piilossa while off, the row's text box keeps its text, and
     toggling Painike 2 THEN Yläotsikko stores `hidden` in HIDEABLE order,
     not click order. Aloitusosio ends in one switch-only row for the header
-    button. Off then on again stores [] and the badge is back to Julkaistu.
+    button. Off then on again stores [] (the badge stays Luonnos: the first
+    edit wrote the block list, LLM-COP-107).
     The wizard, which draws the same form, draws no switch. Planted defect
     this catches: the switch pushing names in click order."""
     # The page fixture lands on the first-run wizard: it draws the shared
@@ -1367,7 +1367,8 @@ def test_switch_writes_declaration_order(page, expect, live_app):
     expect(page.locator(".section-name")).to_have_text("Aloitusosio")
 
     kicker = field_row(page, "Yläotsikko")
-    services = field_row(page, "Painike 2")
+    # The Painike 2 row is headed by its own text since LLM-COP-107.
+    services = field_row(page, "Lue palveluista")
     expect(kicker.locator(".field-switch")).to_have_attribute("aria-checked", "true")
     expect(kicker.locator(".field-switch")).to_have_text("Näkyy")
     original = kicker.locator("input[type=text]").input_value()
@@ -1395,9 +1396,10 @@ def test_switch_writes_declaration_order(page, expect, live_app):
         "Yläpalkin Ota yhteyttä -painike"
     )
     expect(header.locator("input[type=text], textarea")).to_have_count(0)
+    # At the foot of Muut asetukset since LLM-COP-107, the form's last part.
     assert page.evaluate(
         "document.querySelector('.section-form').lastElementChild"
-        ".classList.contains('switch-row')"
+        ".lastElementChild.classList.contains('switch-row')"
     )
     # A list is one element with one switch; no picture row has one.
     expect(field_row(page, "Faktakortit").locator(".field-switch")).to_have_count(1)
@@ -1419,7 +1421,11 @@ def test_switch_writes_declaration_order(page, expect, live_app):
     with page.expect_response("**/api/sections/*/draft"):
         page.clock.fast_forward("00:03")
     assert hero_draft(live_app)["hidden"] == []
-    assert row_badges(page, live_app.base_url)[0] == "Julkaistu"
+    # The first edit wrote the hero's block list (LLM-COP-107: an untouched
+    # section materializes on its first edit), so the draft is no longer the
+    # published text even with every switch back on.
+    assert hero_draft(live_app)["blocks"] is not None
+    assert row_badges(page, live_app.base_url)[0] == "Luonnos"
 
 
 # --- LLM-COP-84: the split band's two layout rows ---------------------------
@@ -1538,3 +1544,384 @@ def test_layout_rows_greyed_on_perus(page, expect, live_app):
     with page.expect_response("**/api/sections/*/draft"):
         layout_option(page, "layout_desktop", "right").click()
     assert section_draft(live_app, "tietoa")["layout_desktop"] == "right"
+
+
+# --- LLM-COP-107: each section's blocks as rows ------------------------------
+#
+# The block list (app/static/blocks-panel.js) over the same autosaving
+# whole-payload PUT. A row is `.block-row[data-block=<element or type>]`; its
+# index in the stored list is data-index. Every write here waits on the PUT
+# the frozen clock's debounce fires, then reads the store.
+
+
+def block_row(page, name):
+    return page.locator(f'.block-list .block-row[data-block="{name}"]')
+
+
+def open_named_section(page, expect, name):
+    page.locator(".muut-osiot-list li").filter(
+        has=page.locator(".muut-osiot-name", has_text=name)
+    ).first.click()
+    expect(page.locator(".section-name")).to_have_text(name)
+
+
+def autosave_now(page):
+    with page.expect_response("**/api/sections/*/draft") as response:
+        page.clock.fast_forward("00:03")
+    return response.value
+
+
+def add_after(page, name, type_word):
+    """Press the + Lisää right under one row and choose a type."""
+    pill = block_row(page, name).locator(
+        "xpath=following-sibling::div[contains(@class,'block-add-line')][1]"
+    )
+    pill.locator(".block-add").click()
+    page.locator(".block-menu .block-menu-type", has_text=type_word).first.click()
+
+
+def stored_names(blocks):
+    return [b["name"] if b["type"] == "field" else b["type"] for b in blocks]
+
+
+def test_panel_delete_removes_element_from_preview(page, expect, live_app):
+    """LLM-COP-107: Poista on the hero's Painike Ota yhteyttä row takes the
+    element off the page; its text stays in the draft (Q2). Plant: remove
+    clearing the element key."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    row = block_row(page, "contact_label")
+    expect(row.locator(".block-head")).to_contain_text("Painike")
+    expect(row.locator(".field-label")).to_have_text("Ota yhteyttä")
+    row.locator(".block-delete").click()
+    expect(row).to_have_count(0)
+    autosave_now(page)
+    draft = hero_draft(live_app)
+    assert "contact_label" not in stored_names(draft["blocks"])
+    assert draft["contact_label"] == "Ota yhteyttä"
+    preview = page.frame_locator(".preview")
+    expect(preview.locator('[data-field="contact_label"]')).to_have_count(0)
+    expect(preview.locator('[data-field="services_label"]')).to_have_count(1)
+
+
+def test_panel_add_phone_block_at_position(page, expect, live_app):
+    """LLM-COP-107: + Lisää under the hero title, Puhelin, a number; the
+    stored list has the phone at index 2 and the preview draws it between
+    the title and the subtitle. Plant: insert appending at the end."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    add_after(page, "title", "Puhelin")
+    phone = block_row(page, "phone")
+    expect(phone).to_have_attribute("data-index", "2")
+    phone.locator("input[type=text]").fill("040 123 4567")
+    autosave_now(page)
+    blocks = hero_draft(live_app)["blocks"]
+    assert blocks[2] == {"type": "phone", "text": "040 123 4567"}
+    assert stored_names(blocks)[:4] == ["kicker", "title", "phone", "subtitle"]
+    preview = page.frame_locator(".preview")
+    expect(preview.locator(".block-phone")).to_contain_text("040 123 4567")
+    order = preview.locator("body").evaluate(
+        """() => {
+            const t = document.querySelector('[data-field="title"]');
+            const p = document.querySelector('.block-phone');
+            const s = document.querySelector('[data-field="subtitle"]');
+            return [!!(t.compareDocumentPosition(p) & 4),
+                    !!(p.compareDocumentPosition(s) & 4)];
+        }"""
+    )
+    assert order == [True, True]
+
+
+def test_panel_move_up_down(page, expect, live_app):
+    """LLM-COP-107: Ylös on the last row moves it above its neighbour in the
+    store and the preview; Ylös on the first row and Alas on the last are
+    disabled. Plant: the move button left enabled at the edge."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    expect(block_row(page, "kicker").locator(".block-up")).to_be_disabled()
+    expect(block_row(page, "credentials").locator(".block-down")).to_be_disabled()
+    expect(block_row(page, "credentials").locator(".block-up")).to_be_enabled()
+    block_row(page, "credentials").locator(".block-up").click()
+    autosave_now(page)
+    names = stored_names(hero_draft(live_app)["blocks"])
+    assert names[-2:] == ["credentials", "services_label"]
+    # The row that is last now has Alas disabled, the moved one not.
+    expect(block_row(page, "services_label").locator(".block-down")).to_be_disabled()
+    expect(block_row(page, "credentials").locator(".block-down")).to_be_enabled()
+    preview = page.frame_locator(".preview")
+    assert preview.locator("body").evaluate(
+        """() => !!(document.querySelector('[data-field="credentials"]')
+                .compareDocumentPosition(
+                    document.querySelector('[data-field="services_label"]')) & 4)"""
+    )
+
+
+def test_add_menu_types_then_poistetut(page, expect, live_app):
+    """LLM-COP-107: the menu shows the eight types in Q1's order; after Poista
+    on Painike Ota yhteyttä, Poistetut lists it, and choosing it brings the
+    row back with its text and the preview shows it again. Plants: the menu
+    built from the block types only; Poistetut built from every element."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    page.locator(".block-add").first.click()
+    menu = page.locator(".block-menu")
+    expect(menu.locator(".block-menu-type")).to_have_text([
+        "Otsikko", "Teksti", "Painike", "Linkki",
+        "Kuva", "Lista", "Puhelin", "Sähköposti",
+    ])
+    expect(menu.locator(".block-menu-heading")).to_have_count(0)
+    page.locator(".block-add.open").click()
+    expect(menu).to_have_count(0)
+
+    block_row(page, "contact_label").locator(".block-delete").click()
+    autosave_now(page)
+    expect(page.frame_locator(".preview").locator('[data-field="contact_label"]')).to_have_count(0)
+    page.locator(".block-add").first.click()
+    expect(menu.locator(".block-menu-heading")).to_have_text("Poistetut")
+    expect(menu.locator(".block-menu-restore")).to_have_count(1)
+    restore = menu.locator(".block-menu-restore")
+    expect(restore).to_contain_text("Painike · Ota yhteyttä")
+    expect(restore).to_contain_text("palautuu tekstineen")
+    restore.click()
+    row = block_row(page, "contact_label")
+    expect(row).to_have_attribute("data-index", "1")
+    expect(row.locator("input[type=text]")).to_have_value("Ota yhteyttä")
+    autosave_now(page)
+    assert "contact_label" in stored_names(hero_draft(live_app)["blocks"])
+    expect(page.frame_locator(".preview").locator('[data-field="contact_label"]')).to_have_text("Ota yhteyttä")
+
+
+def test_panel_button_target_section(page, expect, live_app):
+    """LLM-COP-107: a Painike with Kohde Osio, section Vastaanottoajat,
+    stores the section's key and the preview links to its anchor. Plant: the
+    panel storing the anchor id instead of the section key."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    add_after(page, "title", "Painike")
+    row = block_row(page, "button")
+    row.locator("input[type=text]").first.fill("Ajat")
+    row.locator('.block-target[data-target="section"]').click()
+    expect(row.locator('.block-target[data-target="section"]')).to_have_attribute("aria-pressed", "true")
+    row.locator(".block-section-select").select_option(label="Vastaanottoajat")
+    autosave_now(page)
+    blocks = hero_draft(live_app)["blocks"]
+    assert blocks[2] == {
+        "type": "button", "text": "Ajat", "target": "section", "href": "vastaanottoajat",
+    }
+    expect(page.frame_locator(".preview").locator("a.block-button")).to_have_attribute(
+        "href", "#vastaanotto"
+    )
+
+
+def test_section_label_row_pinned(page, expect, live_app):
+    """LLM-COP-107 (Tietoa minusta): the Otsikko Osion otsikko row is first,
+    has no Ylös/Alas and no + Lisää above it; Poista and the eye work.
+    Plant: the label row given move buttons."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    open_named_section(page, expect, "Tietoa minusta")
+    first = page.locator(".block-list > .block-row").first
+    expect(first).to_have_attribute("data-block", "section_label")
+    expect(first.locator(".block-head")).to_contain_text("Otsikko")
+    expect(first.locator(".field-label")).to_have_text("Osion otsikko")
+    expect(first.locator(".block-up, .block-down")).to_have_count(0)
+    expect(
+        first.locator("xpath=preceding-sibling::div[contains(@class,'block-add-line')]")
+    ).to_have_count(0)
+    # The row after it is the first movable one.
+    expect(block_row(page, "nostolause").locator(".block-up")).to_be_disabled()
+    first.locator(".field-switch").click()
+    expect(first.locator(".field-switch")).to_have_text("Piilossa")
+    autosave_now(page)
+    assert section_draft(live_app, "tietoa")["hidden"] == ["section_label"]
+    block_row(page, "section_label").locator(".block-delete").click()
+    expect(block_row(page, "section_label")).to_have_count(0)
+    autosave_now(page)
+    assert "section_label" not in stored_names(section_draft(live_app, "tietoa")["blocks"])
+
+
+def test_muut_asetukset_keeps_every_other_editor(page, expect, live_app):
+    """LLM-COP-107 (Yhteydenottolomake in block mode): the dialog texts,
+    Näytä ilmoitus and Näytä viestilomake are under Muut asetukset and each
+    still saves. Plants: section-form called with the block rows only
+    (labelled non-elements lost); the flag rows hidden in block mode."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    open_named_section(page, expect, "Yhteydenottolomake")
+    # Into block mode first: one edit of a row materializes the list.
+    block_row(page, "caveat").locator(".block-up").click()
+    autosave_now(page)
+    assert isinstance(yhteydenotto_draft(live_app)["blocks"], list)
+
+    muut = page.locator(".muut-asetukset-fields")
+    expect(page.locator(".muut-asetukset-title")).to_have_text("Muut asetukset")
+    for label in ("Nimikentän otsikko", "Sähköpostikentän otsikko",
+                  "Viestikentän otsikko", "Kiitosviesti"):
+        expect(muut.locator(".field-label", has_text=label)).to_have_count(1)
+    # Nothing a block row edits is drawn twice.
+    expect(muut.locator(".field-label", has_text="Puhelinnumero")).to_have_count(0)
+    muut.locator(".field").filter(
+        has=page.locator(".field-label", has_text="Nimikentän otsikko")
+    ).locator("input").fill("Koko nimi")
+    autosave_now(page)
+    assert yhteydenotto_draft(live_app)["name_label"] == "Koko nimi"
+
+    for row in (".ilmoitus-row", ".viestilomake-row"):
+        expect(page.locator(row)).to_be_visible()
+        # Below the heading, as the design's Muut asetukset draws them.
+        assert page.locator(".muut-asetukset-title").evaluate(
+            "(h, sel) => !!(h.compareDocumentPosition(document.querySelector(sel)) & 4)",
+            row,
+        )
+    with page.expect_response("**/api/sections/*/draft"):
+        page.click(".ilmoitus-toggle")
+    assert yhteydenotto_draft(live_app)["notice_on"] == "on"
+    with page.expect_response("**/api/sections/*/draft"):
+        page.click(".viestilomake-toggle")
+    assert yhteydenotto_draft(live_app)["form_off"] == "off"
+    # Form off: the contact button's row stays in the panel.
+    expect(block_row(page, "send_label")).to_have_count(1)
+
+
+def test_untouched_section_saves_nothing(page, expect, live_app):
+    """LLM-COP-107: opening and leaving a section writes no PUT and its badge
+    stays Julkaistu; the untouched note is shown, and gone after the first
+    edit. Plant: materializing on open instead of on first edit."""
+    puts = []
+    page.on("request", lambda r: puts.append(r.url) if r.method == "PUT" else None)
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    note = page.locator(".blocks-untouched-note")
+    expect(note).to_have_text(
+        "Muokkaamaton osio: rivit ovat nykyiset kentät nykyisessä järjestyksessä."
+    )
+    open_named_section(page, expect, "Palvelut")
+    expect(note).to_be_visible()
+    open_named_section(page, expect, "Aloitusosio")
+    page.clock.fast_forward("00:05")
+    # A round trip as the barrier: a PUT the panel had started would be on
+    # the wire before this request is.
+    assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
+    assert puts == []
+    assert hero_draft(live_app)["blocks"] is None
+    assert row_badges(page, live_app.base_url)[0] == "Julkaistu"
+
+    panel_input(page, "Yläotsikko").fill("ENSIMMÄINEN")
+    expect(note).to_have_count(0)
+    autosave_now(page)
+    assert stored_names(hero_draft(live_app)["blocks"])[0] == "kicker"
+
+
+def test_wizard_has_no_block_rows(page, expect, live_app):
+    """LLM-COP-107: the first-run wizard draws no block row, menu or Muut
+    asetukset. Plant: section-form.js drawing block rows when `switches` is
+    empty."""
+    expect(page.locator(".wizard-panel .field").first).to_be_visible()
+    expect(page.locator(".block-row")).to_have_count(0)
+    expect(page.locator(".block-add")).to_have_count(0)
+    expect(page.locator(".muut-asetukset-title")).to_have_count(0)
+    expect(page.locator(".block-type")).to_have_count(0)
+
+
+def test_inserted_link_without_address_saves_quietly(page, expect, live_app):
+    """LLM-COP-107, the owner's decision of 2026-12-13: a Linkki with text
+    and no address saves (200, href ""), the row is not marked, the chip is
+    not shown, the row says lisää osoite and the preview has no link; an
+    address takes the hint away and draws the link. The same for a Painike
+    with Kohde Osio before a section is chosen. Plants: the panel holding
+    back the save (or marking the row) while the href is empty; the Osio
+    target defaulting to the first section instead of ""."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    add_after(page, "title", "Linkki")
+    link = block_row(page, "link")
+    link.locator("input[type=text]").first.fill("Ajanvaraus")
+    response = autosave_now(page)
+    assert response.status == 200
+    assert hero_draft(live_app)["blocks"][2] == {
+        "type": "link", "text": "Ajanvaraus", "href": "",
+    }
+    expect(link).not_to_have_class(re.compile("block-row-error"))
+    expect(link.locator(".block-error-text")).to_have_count(0)
+    expect(page.locator(".save-failed-note")).to_be_hidden()
+    expect(link.locator(".block-hint")).to_have_text("lisää osoite")
+    preview = page.frame_locator(".preview")
+    expect(preview.locator(".block-link")).to_have_count(0)
+    link.locator("input[placeholder='https://']").fill("https://example.fi")
+    expect(link.locator(".block-hint")).to_have_count(0)
+    autosave_now(page)
+    expect(preview.locator(".block-link")).to_have_attribute("href", "https://example.fi")
+
+    add_after(page, "link", "Painike")
+    button = block_row(page, "button")
+    button.locator("input[type=text]").first.fill("Ajat")
+    button.locator('.block-target[data-target="section"]').click()
+    expect(button.locator(".block-section-select")).to_have_value("")
+    expect(button.locator(".block-hint")).to_have_text("lisää osoite")
+    response = autosave_now(page)
+    assert response.status == 200
+    assert hero_draft(live_app)["blocks"][3] == {
+        "type": "button", "text": "Ajat", "target": "section", "href": "",
+    }
+    expect(page.locator(".save-failed-note")).to_be_hidden()
+    expect(preview.locator(".block-button")).to_have_count(0)
+
+
+def test_server_refusal_marks_the_block(page, expect, live_app):
+    """LLM-COP-107: a 400 naming block 3 — a Sähköposti button whose address
+    has no @ — marks that row with Palvelin hylkäsi lohkon: and the footer
+    chip reads Tallennus epäonnistui; a good address clears both. Plant:
+    the error shown only in the global chip."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    add_after(page, "title", "Painike")
+    row = block_row(page, "button")
+    row.locator("input[type=text]").first.fill("Kirjoita")
+    row.locator('.block-target[data-target="email"]').click()
+    row.locator("input[placeholder='nimi@esimerkki.fi']").fill("ei-osoite")
+    response = autosave_now(page)
+    assert response.status == 400
+    assert response.json()["errors"]["blocks"].startswith("lohko 3:")
+    expect(row).to_have_class(re.compile("block-row-error"))
+    expect(row.locator(".block-error-text")).to_have_text(
+        re.compile(r"^Palvelin hylkäsi lohkon: .+\.$")
+    )
+    expect(page.locator(".save-failed-note")).to_be_visible()
+    expect(page.locator(".save-failed-note")).to_have_text("Tallennus epäonnistui")
+    expect(block_row(page, "title")).not_to_have_class(re.compile("block-row-error"))
+    assert computed(row, "border-top-color") == "rgb(179, 38, 30)"
+
+    row.locator("input[placeholder='nimi@esimerkki.fi']").fill("anna@example.fi")
+    assert autosave_now(page).status == 200
+    expect(row.locator(".block-error-text")).to_have_count(0)
+    expect(page.locator(".save-failed-note")).to_be_hidden()
+
+
+def test_block_list_styles(page, expect, live_app):
+    """LLM-COP-107: the rules the block list's states stand on, as the
+    browser computes them — a boxed row, the pressed pill filled, the chosen
+    Kohde filled, the quiet hint muted with no border, the file input never
+    drawn. Plants: each rule removed from edit.css."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    row = block_row(page, "kicker")
+    assert computed(row, "border-top-style") == "solid"
+    pill = page.locator(".block-add").first
+    assert computed(pill, "border-top-style") == "dashed"
+    pill.click()
+    assert computed(pill, "background-color") == "rgb(34, 51, 59)"
+    assert computed(pill, "color") == "rgb(255, 255, 255)"
+    assert computed(page.locator(".block-menu-types"), "display") == "grid"
+    page.locator(".block-menu-type", has_text="Painike").click()
+    button = block_row(page, "button")
+    pressed = button.locator('.block-target[aria-pressed="true"]')
+    assert computed(pressed, "background-color") == "rgb(34, 51, 59)"
+    assert computed(pressed, "color") == "rgb(255, 255, 255)"
+    button.locator('.block-target[data-target="url"]').click()
+    hint = button.locator(".block-hint")
+    assert computed(hint, "color") == "rgb(95, 108, 114)"
+    assert computed(hint, "border-top-style") == "none"
+    add_after(page, "button", "Kuva")
+    picture = block_row(page, "picture")
+    assert computed(picture.locator(".block-picture-input"), "display") == "none"
+    assert computed(page.locator(".save-failed-note"), "display") == "none"
