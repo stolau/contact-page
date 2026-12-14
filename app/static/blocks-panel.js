@@ -445,9 +445,15 @@
       return ghost;
     }
 
-    // The Muut osiot row under the point, or null.
+    // The Muut osiot row under the point, or null. Only where the panel
+    // shows it: a row scrolled under the footer or the tabs is not a target.
     function sectionAt(x, y) {
       if (!options.otherSections) return null;
+      var scroller = mount.closest(".panel-body");
+      if (scroller) {
+        var shown = scroller.getBoundingClientRect();
+        if (x < shown.left || x > shown.right || y < shown.top || y > shown.bottom) return null;
+      }
       var hit = null;
       options.otherSections().forEach(function (target) {
         var box = target.element.getBoundingClientRect();
@@ -527,6 +533,19 @@
       return 0;
     }
 
+    // The ghost follows the pointer; over a Muut osiot row it sits just
+    // above that row, so the row's name and its Siirrä tänne (or the reason
+    // it is refused) stay readable.
+    function placeGhost(drag) {
+      var top = drag.y - 16;
+      if (drag.section) {
+        var row = drag.section.element.getBoundingClientRect();
+        top = row.top - drag.ghost.offsetHeight - 4;
+      }
+      drag.ghost.style.left = drag.x - 18 + "px";
+      drag.ghost.style.top = top + "px";
+    }
+
     function track(drag) {
       var target = sectionAt(drag.x, drag.y);
       markSection(drag, target);
@@ -536,6 +555,7 @@
       } else {
         placeLine(drag, drag.y);
       }
+      placeGhost(drag);
     }
 
     function scrollStep(drag) {
@@ -572,8 +592,6 @@
         beginDrag(drag);
       }
       event.preventDefault();
-      drag.ghost.style.left = drag.x - 18 + "px";
-      drag.ghost.style.top = drag.y - 16 + "px";
       drag.speed = edgeSpeed(drag, drag.y);
       if (drag.scroller) drag.scroller.classList.toggle("block-autoscroll-down", drag.speed > 0);
       scrollStep(drag);

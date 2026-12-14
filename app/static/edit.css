@@ -950,6 +950,7 @@ body {
   line-height: 2.6rem;
   font-size: 1.4rem;
   color: #a3401f;
-  background: linear-gradient(rgba(163, 64, 31, 0), rgba(163, 64, 31, 0.12));
+  /* Opaque at the foot, so the chevron reads over the rows behind it. */
+  background: linear-gradient(rgba(251, 239, 234, 0), rgba(251, 239, 234, 0.96) 70%);
   pointer-events: none;
 }

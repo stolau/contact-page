@@ -179,7 +179,7 @@
   //
   // saveInFlight and its settle pair live HERE, not in save(): a background
   // style write must be visible to Julkaise, whose
-  // `autosave.flush() || saveInFlight` (below) is what makes it wait for a
+  // writesSettled (below) is what makes it wait for a
   // write it did not start. Leaving them in save() would make style writes
   // invisible to publish and introduce a race.
   function putDraft(section, payload) {
@@ -238,12 +238,14 @@
     // A move between sections in flight goes first: this payload would
     // still hold the moved block, and landing after the move would put it
     // back. The section and its draft are the ones open now.
+    // Whether the move landed or failed, the save still goes.
     if (moveInFlight) {
       var section = sections[current];
       var open = draft;
-      return moveInFlight.then(function () {
+      var later = function () {
         return putDraft(section, deepCopy(open));
-      });
+      };
+      return moveInFlight.then(later, later);
     }
     return putDraft(sections[current], deepCopy(draft));
   }
@@ -295,17 +297,26 @@
   }
 
   // The open section's block at `index` goes last in sections[targetIndex],
-  // after the open section's pending autosave has settled. The block is
-  // followed by identity, so a list changed while that save was in flight
-  // still moves the block that was dragged.
+  // after any move already in flight and then the open section's pending
+  // autosave have settled. The block is followed by identity, so a list
+  // changed meanwhile still moves the block that was dragged, and a second
+  // move of a block the first one already took finds nothing to move.
+  //
+  // One move at a time, and everything else that reads `draft` or writes
+  // waits for it (writesSettled, openSection): a section opened or saved
+  // mid-move would work on a copy that still holds the block, or that does
+  // not hold it yet.
   function moveToSection(index, targetIndex) {
     var section = sections[current];
     var open = draft;
     var target = sections[targetIndex];
     var moving = Array.isArray(open.blocks) ? open.blocks[index] : null;
     if (!moving || !target) return Promise.resolve(false);
-    var pending = autosave.flush() || saveInFlight || Promise.resolve();
-    var move = pending.then(function () {
+    var settle = function () {
+      return autosave.flush() || saveInFlight || Promise.resolve();
+    };
+    var before = moveInFlight || Promise.resolve();
+    var move = before.then(settle, settle).then(null, function () {}).then(function () {
       var at = Array.isArray(open.blocks) ? open.blocks.indexOf(moving) : -1;
       var payload = deepCopy(open);
       var targetPayload = deepCopy(target.payload);
@@ -321,6 +332,11 @@
         if (section === sections[current] && blocksPanel) blocksPanel.redraw();
         return true;
       });
+    }).then(null, function () {
+      // The request itself failed (no answer): the block is still in its
+      // row, as on a refusal.
+      showErrors({}, section);
+      return false;
     });
     moveInFlight = move;
     function settled() {
@@ -328,6 +344,13 @@
     }
     move.then(settled, settled);
     return move;
+  }
+
+  // What Julkaise, the admin strip and the Ulkoasu writes wait for: the
+  // debounced save if one is queued, else a move between sections, else the
+  // last write on the wire.
+  function writesSettled() {
+    return autosave.flush() || moveInFlight || saveInFlight || Promise.resolve();
   }
 
   // The other sections as Muut osiot lists them: what the Siirrä menu
@@ -467,6 +490,15 @@
   }
 
   function openSection(index) {
+    // A move between sections in flight first: the section opened is read
+    // from its stored payload, which the move's answer replaces.
+    if (moveInFlight) {
+      var reopen = function () {
+        openSection(index);
+      };
+      moveInFlight.then(reopen, reopen);
+      return;
+    }
     autosave.flush();
     current = index;
     var section = sections[index];
@@ -845,8 +877,8 @@
   function setHeroValue(key, value, refresh) {
     var hero = heroSection();
     if (!hero) return;
-    // Wait for the queued save if there is one, otherwise for the in-flight
-    // one: the hero's payload is refreshed only on a successful PUT, so
+    // Wait for the queued save if there is one, otherwise for a move between
+    // sections, otherwise for the in-flight save (writesSettled): the hero's payload is refreshed only on a successful PUT, so
     // writing on top of a stale copy would drop the edits that PUT carries.
     //
     // This NARROWS the window, it does not close it. `||` short-circuits, so
@@ -856,7 +888,7 @@
     // cause; julkaise below ships the same weakness on the same line. Closing
     // it means per-section write tracking, which changes a shipped path, so
     // it is filed rather than fixed here.
-    var pending = autosave.flush() || saveInFlight || Promise.resolve();
+    var pending = writesSettled();
     return pending.then(function () {
       if (sections[current] === hero) {
         // Hero open: the value goes into `draft` and the mark is set
@@ -1002,7 +1034,7 @@
     .addEventListener("click", function () {
       // A pending autosave — still debounced, or already in flight —
       // must land before the publish reads the drafts.
-      var pending = autosave.flush() || saveInFlight || Promise.resolve();
+      var pending = writesSettled();
       pending.then(publishNow);
     });
 
@@ -1013,7 +1045,7 @@
   // Julkaise does, then leaves. A save that failed leaves draft and
   // lastSaved apart, and then the owner stays, with showErrors' note.
   function leaveAfterSave(leave) {
-    var pending = autosave.flush() || saveInFlight || Promise.resolve();
+    var pending = writesSettled();
     pending.then(function () {
       if (JSON.stringify(draft) === JSON.stringify(lastSaved)) leave();
     }, function () {});
