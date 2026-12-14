@@ -1,6 +1,12 @@
 """Edit mode (LLM-COP-4): the /muokkaa shell, the draft preview, and the
 draft/publish API. Every route is admin-gated with auth.require_admin.
 
+Two draft writes: PUT /api/sections/<id>/draft writes one section, and
+PUT /api/sections/drafts (LLM-COP-119) writes 2-6 sections in one
+transaction, all or nothing, so a block moved between sections never lands
+in both or in neither. Both go through _draft_text and _store_draft, so
+they validate and serialize alike.
+
 Draft serialization convention: drafts are written with
 json.dumps(..., ensure_ascii=False), keys in FIELDS[kind] declaration
 order — the seed's own convention — so a no-op save is byte-identical to
@@ -15,6 +21,7 @@ from flask import Blueprint, current_app, jsonify, render_template, request
 
 from . import auth
 from . import db as database
+from .alignment import TEXT_ALIGN_CHOICES
 from .blocks import BLOCK_TYPES, DEFAULT_ORDER, ELEMENTS
 from .fields import (
     ANCHORS,
@@ -113,6 +120,9 @@ def muokkaa():
         # shapes is: the vocabularies live in app/layouts.py.
         layouts_desktop=LAYOUT_DESKTOP_CHOICES,
         layouts_phone=LAYOUT_PHONE_CHOICES,
+        # The alignment row's choices (LLM-COP-128), passed the way shapes
+        # is: the vocabulary lives in app/alignment.py.
+        text_aligns=TEXT_ALIGN_CHOICES,
         active_style=active_style,
         color_defaults=color_defaults,
     )
@@ -143,6 +153,35 @@ def esikatselu():
     )
 
 
+# PUT /api/sections/drafts takes 2-6 distinct sections or nothing: one
+# section is the single route's job, and six kinds exist, one section each
+# (app/sectionlist.py KIND_PRESENT).
+DRAFTS_MIN = 2
+DRAFTS_MAX = 6
+DRAFTS_MALFORMED = "drafts puuttuu tai ei ole lista osioita (id ja payload)"
+DRAFTS_COUNT = "kerralla tallennetaan 2–6 osiota"
+DRAFTS_REPEATED = "sama osio on listassa kahdesti"
+
+
+def _draft_text(kind, payload):
+    """(text, errors): the stored form of a whole payload, or why not.
+
+    The one validator and the one serializer of both draft routes — the
+    module docstring's convention, so a second route cannot drift from it.
+    """
+    clean, errors = validate_payload(kind, payload)
+    if errors:
+        return None, errors
+    return json.dumps(clean, ensure_ascii=False), None
+
+
+def _store_draft(conn, section_id, text):
+    """Write one draft column. The caller commits."""
+    conn.execute(
+        "UPDATE sections SET draft = ? WHERE id = ?", (text, section_id)
+    )
+
+
 @bp.route("/api/sections/<int:section_id>/draft", methods=["PUT"])
 @auth.require_admin
 def put_draft(section_id):
@@ -157,13 +196,10 @@ def put_draft(section_id):
         ).fetchone()
         if row is None:
             return jsonify(error="not found"), 404
-        clean, errors = validate_payload(row["kind"], payload)
+        text, errors = _draft_text(row["kind"], payload)
         if errors:
             return jsonify(errors=errors), 400
-        text = json.dumps(clean, ensure_ascii=False)
-        conn.execute(
-            "UPDATE sections SET draft = ? WHERE id = ?", (text, section_id)
-        )
+        _store_draft(conn, section_id, text)
         conn.commit()
         auth.audit(conn, f"draft saved section={section_id}")
         # This write can have dropped the previous draft's digest
@@ -173,6 +209,89 @@ def put_draft(section_id):
         return jsonify(
             saved_at=int(time.time()),
             badge=badge(row["state"], text, row["published"]),
+        )
+    finally:
+        conn.close()
+
+
+def _drafts_error(body):
+    """Why this batch's shape is refused, or None — checked before any
+    read or write."""
+    if not isinstance(body, dict):
+        return DRAFTS_MALFORMED
+    drafts = body.get("drafts")
+    if not isinstance(drafts, list):
+        return DRAFTS_MALFORMED
+    if not DRAFTS_MIN <= len(drafts) <= DRAFTS_MAX:
+        return DRAFTS_COUNT
+    for entry in drafts:
+        if not isinstance(entry, dict) or "payload" not in entry:
+            return DRAFTS_MALFORMED
+        section_id = entry.get("id")
+        # bool is an int in Python; it is not a section id.
+        if not isinstance(section_id, int) or isinstance(section_id, bool):
+            return DRAFTS_MALFORMED
+    ids = [entry["id"] for entry in drafts]
+    if len(set(ids)) != len(ids):
+        return DRAFTS_REPEATED
+    return None
+
+
+@bp.route("/api/sections/drafts", methods=["PUT"])
+@auth.require_admin
+def put_drafts():
+    """Several sections' whole payloads in one write, all or nothing.
+
+    Body {"drafts": [{"id", "payload"}, ...]}. Every id is looked up and
+    every payload validated before the first UPDATE; an unknown id is 404
+    and an invalid payload 400 {"errors": {"<id>": ...}}, both with nothing
+    written. sqlite3 holds the implicit transaction from the first UPDATE
+    to the single commit, and auth.audit and collect_unreferenced run only
+    after it (auth.audit commits internally), so a picture moved from one
+    section to another is still named by its destination when collected.
+    """
+    body = request.get_json(silent=True)
+    error = _drafts_error(body)
+    if error is not None:
+        return jsonify(error=error), 400
+    conn = _connect()
+    try:
+        rows = []
+        for entry in body["drafts"]:
+            row = conn.execute(
+                "SELECT id, kind, state, published FROM sections WHERE id = ?",
+                (entry["id"],),
+            ).fetchone()
+            if row is None:
+                return jsonify(error="not found", id=entry["id"]), 404
+            rows.append(row)
+        texts = {}
+        errors = {}
+        for row, entry in zip(rows, body["drafts"]):
+            text, row_errors = _draft_text(row["kind"], entry["payload"])
+            if row_errors:
+                errors[str(row["id"])] = row_errors
+            else:
+                texts[row["id"]] = text
+        if errors:
+            return jsonify(errors=errors), 400
+        for row in rows:
+            _store_draft(conn, row["id"], texts[row["id"]])
+        conn.commit()
+        ids = ",".join(str(row["id"]) for row in rows)
+        auth.audit(conn, f"drafts saved sections={ids}")
+        collect_unreferenced(conn)
+        saved_at = int(time.time())
+        return jsonify(
+            sections={
+                str(row["id"]): {
+                    "saved_at": saved_at,
+                    "badge": badge(
+                        row["state"], texts[row["id"]], row["published"]
+                    ),
+                }
+                for row in rows
+            }
         )
     finally:
         conn.close()
