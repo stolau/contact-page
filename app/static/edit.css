@@ -584,3 +584,187 @@ body {
 }
 .draft-saved-note, .peruuta-note { font-size: 0.85rem; color: var(--muted); }
 .footer-spacer { flex: 1; }
+
+/* The block list (LLM-COP-107): one boxed row per block, as the accepted
+   cp-main-edit designs draw it — the type word in bold, the element's label
+   muted, then the switch and Ylös / Alas / Poista; the row's controls
+   under it. */
+.blocks-untouched-note,
+.blocks-empty {
+  margin: 0 0 0.8rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.4rem;
+  background: #f1ede6;
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+.block-row {
+  padding: 0.55rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--card);
+}
+.block-row .field { margin-bottom: 0; }
+/* One line where the panel is wide enough, as the designs draw it; where
+   it is not, the buttons wrap to the right of a second line rather than
+   cutting the label, which is what tells two Teksti rows apart. */
+.block-head {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.block-type { font-weight: 700; font-size: 0.85rem; color: var(--ink); }
+.block-head .field-label { margin-right: auto; }
+.block-head .field-switch { font-size: 0.75rem; }
+.block-head .field-switch { margin-left: 0; }
+.block-actions { display: inline-flex; gap: 0.3rem; margin-left: auto; }
+.block-action {
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+}
+.block-action:disabled { color: #9aa3a7; background: #f4f1ec; cursor: default; }
+.block-delete { color: #a3401f; }
+.block-body > * + * { margin-top: 0.4rem; }
+.block-caption { font-size: 0.8rem; font-weight: 700; color: var(--ink); }
+/* The quiet hint under an address not set yet: muted, no border, no colour
+   change on the row (the owner's decision on LLM-COP-107). */
+.block-hint { font-size: 0.8rem; color: var(--muted); }
+.block-targets { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.block-target {
+  font-size: 0.85rem;
+  padding: 0.3rem 0.6rem;
+}
+.block-target[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+  font-weight: 700;
+}
+.block-section-select {
+  width: 100%;
+  font: inherit;
+  padding: 0.45rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--paper);
+  color: var(--ink);
+}
+.block-picture {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 0.4rem;
+  background: #f1ede6;
+}
+.block-picture-thumb {
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 0.3rem;
+  background: var(--line);
+  overflow: hidden;
+}
+.block-picture-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.block-picture-name { flex: 1; font-weight: 700; font-size: 0.9rem; }
+.block-picture-input { display: none; }
+.block-picture-error:empty { display: none; }
+.block-picture-error { color: #b3261e; font-size: 0.85rem; }
+/* A row the server refused: the red border and the reason under it. */
+.block-row-error { border-color: #b3261e; background: #fdf1f0; }
+.block-error-text { margin-top: 0.4rem; color: #b3261e; font-size: 0.85rem; }
+
+/* "+ Lisää": a small pill on a hairline between every two rows and after
+   the last; pressed, it is filled and its menu opens under it. */
+.block-add-line {
+  display: flex;
+  align-items: center;
+  margin: 0.25rem 0;
+}
+.block-add-line::before,
+.block-add-line::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+.block-add {
+  margin: 0 0.5rem;
+  padding: 0 0.6rem;
+  border: 1px dashed var(--muted);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.block-add.open {
+  border-style: solid;
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+.block-menu {
+  margin: 0 0 0.5rem;
+  padding: 0.6rem;
+  border: 1px solid var(--ink);
+  border-radius: 0.5rem;
+  background: var(--card);
+}
+.block-menu-types {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.3rem;
+}
+.block-menu-type,
+.block-menu-restore {
+  text-align: left;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.85rem;
+}
+.block-menu-heading {
+  margin: 0.7rem 0 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.block-menu-restore {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.block-menu-restore + .block-menu-restore { margin-top: 0.3rem; }
+.block-menu-restore-name { flex: 1; }
+.block-menu-note { font-size: 0.75rem; color: var(--muted); }
+
+/* Muut asetukset: every row that is not a block, under its own heading. */
+.muut-asetukset-title {
+  margin: 1.2rem 0 0.6rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+/* The footer chip of a refused save (LLM-COP-107). An inline-block, so it
+   owes the [hidden] companion every row edit.js hides owes. */
+.save-failed-note {
+  display: inline-block;
+  padding: 0.15rem 0.65rem;
+  border-radius: 999px;
+  background: #fdecea;
+  color: #a3261e;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.save-failed-note[hidden] { display: none; }

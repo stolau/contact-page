@@ -41,6 +41,18 @@
         <span class="section-position">Osio 1 / {{ sections|length }}</span>
       </div>
 
+      {# The section's blocks (LLM-COP-107): one row per block, in stored
+         order, drawn by blocks-panel.js into .block-list; then, under Muut
+         asetukset, every row that is not a block — the picture rows, Kuvan
+         muoto, the layout rows, the notice and form switches and the kind's
+         labelled fields that are no element (.muut-asetukset-fields, drawn
+         by section-form.js). One form, so every generated control is still
+         found under .section-form. #}
+      <form class="section-form">
+      <div class="block-list"></div>
+
+      <h3 class="muut-asetukset-title">Muut asetukset</h3>
+
       {# The hero's two picture rows (LLM-COP-30), one per hero image field,
          each carrying its own data-field. With LLM-COP-28's generic section
          row below them .vaihda-input, .vaihda-button and .poista-button
@@ -149,8 +161,6 @@
         {% endfor %}
       </div>
 
-      <form class="section-form"></form>
-
       {# The availability notice's toggle (USR-COP-4). yhteydenotto.notice_on
          is a flag, not content, and it carries no FIELD_LABELS entry
          deliberately (app/fields.py), so the generated form above never
@@ -159,11 +169,10 @@
          editor, the way the two picture rows are hero.portrait's and
          hero.background's.
 
-         BELOW the form, not above it: notice_text is declared last in its
-         kind, so the builder draws Ilmoitusteksti last and the toggle lands
-         directly under the field it switches on. And in the Sisältö body,
-         never a fourth tab — cp-main-edit.editor-panel.panel-tabs pins
-         item-count 3.
+         Under Muut asetukset (LLM-COP-107): the notice's text is a block
+         row (Teksti Ilmoitus) in the list above, and this flag is not a
+         block. And in the Sisältö body, never a fourth tab —
+         cp-main-edit.editor-panel.panel-tabs pins item-count 3.
 
          Shown only while the Yhteydenottolomake section is open, by
          edit.js's refreshNoticeRow, the same mechanism refreshImageRows
@@ -192,6 +201,9 @@
         <input type="checkbox" class="viestilomake-toggle">
         <span class="viestilomake-text">Näytä viestilomake</span>
       </label>
+
+      <div class="muut-asetukset-fields"></div>
+      </form>
 
       <div class="muut-osiot">
         <h3 class="muut-osiot-title">Muut osiot</h3>
@@ -258,6 +270,9 @@
     <footer class="panel-footer">
       <span class="draft-saved-note" hidden>Luonnos tallennettu <span class="saved-time"></span></span>
       <span class="peruuta-note" hidden>Muutokset peruttu</span>
+      {# Shown while the last save was refused (LLM-COP-107); the refused
+         block's own row says why. #}
+      <span class="save-failed-note" hidden>Tallennus epäonnistui</span>
       <span class="footer-spacer"></span>
       <button type="button" class="button secondary peruuta-button">Peruuta</button>
       <button type="button" class="button primary tallenna-button">Tallenna</button>
@@ -269,6 +284,7 @@
 <script src="{{ url_for('static', filename='editor.js') }}"></script>
 <script src="{{ url_for('static', filename='autosave.js') }}"></script>
 <script src="{{ url_for('static', filename='section-form.js') }}"></script>
+<script src="{{ url_for('static', filename='blocks-panel.js') }}"></script>
 <script src="{{ url_for('static', filename='edit.js') }}"></script>
 
 </body>

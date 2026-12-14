@@ -17,7 +17,8 @@
  *                   ("days.label") name the parts of a list row
  *   helpers         per-field helper text, shown before the counter
  *   only            an explicit ordered field subset; the whole kind in
- *                   declaration order when null
+ *                   declaration order when null. A switch-only name
+ *                   (below) is drawn only where `only` names it.
  *   onChange        called after every edit
  *   switches        optional, the panel's alone (LLM-COP-80): the ordered
  *                   names of this kind the owner may switch off
@@ -323,10 +324,13 @@
       mount.appendChild(field);
     });
     // Switch-only rows last: the accepted design draws the header button's
-    // row at the foot of Aloitusosio.
+    // row at the foot of Aloitusosio. With `only`, a switch-only row is
+    // drawn where `only` names it, so the panel's block rows (LLM-COP-107),
+    // each drawn with `only: [one field]`, do not each grow one.
     switches.forEach(function (name) {
       if (Object.prototype.hasOwnProperty.call(fields[kind], name)) return;
       if (!switchLabels[name]) return;
+      if (only && only.indexOf(name) === -1) return;
       mount.appendChild(switchRow(name));
     });
   }
