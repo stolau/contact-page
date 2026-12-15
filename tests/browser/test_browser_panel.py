@@ -3141,6 +3141,7 @@ def test_alignment_drawn_per_device(browser, live_app, look):
         assert ask("left", 1440, ".hero .block-list", "text-align") == "center"
     row_at("", blocks_row, "center")
     row_at("right", blocks_row, "right")
+    row_at("left", blocks_row, "left")
     if look == "v2":
         # A blocks hero's rule line is centred by its own margins; Vasen
         # takes it to the column's left edge.
