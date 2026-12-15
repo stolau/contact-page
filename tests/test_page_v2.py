@@ -1276,6 +1276,17 @@ LIST_MARKERS = {
 
 HIDEABLE_CASES = [(kind, name) for kind, names in HIDEABLE.items() for name in names]
 
+# The pictures (LLM-COP-154) carry no data-field. Each look draws only its
+# own: V1 the hero's portrait, V2 each band's picture half. Read inside the
+# section, since another band's picture half has the same class.
+PICTURE_MARKERS = {
+    V1_TEMPLATE: {("hero", "portrait"): 'class="portrait'},
+    V2_TEMPLATE: {
+        (kind, "image"): 'class="v2-band-media"'
+        for kind in ("tietoa", "palvelut", "vastaanottoajat", "sijainti")
+    },
+}
+
 
 def section_id(html, kind):
     """The rendered id of the one section of KIND."""
@@ -1293,7 +1304,11 @@ def assert_hidden_element_absent_rest_stays(app, template, kind, name):
     """Hide one element; it is gone and every other binding is still there.
 
     The marker is checked present BEFORE the hide, so a marker that never
-    matched cannot pass as absent."""
+    matched cannot pass as absent. A picture is asked of
+    assert_picture_switch."""
+    if name in ("portrait", "image"):
+        assert_picture_switch(app, template, kind, name)
+        return
     before = render_public(app, template)
     sid = section_id(before, kind)
     marker = LIST_MARKERS[template].get((kind, name))
@@ -1318,6 +1333,37 @@ def test_hidden_element_absent_rest_stays(app, kind, name):
     every other bound element. Planted defects this catches: page_v2.html's
     hero kicker unwrapped; the contact card's phone unwrapped."""
     assert_hidden_element_absent_rest_stays(app, V2_TEMPLATE, kind, name)
+
+
+def assert_picture_switch(app, template, kind, name):
+    """One picture, given a stored reference, switched off: gone from its
+    own section where the look draws it and nothing else moved; where the
+    look does not draw it, no byte moved at all. The reference stays stored,
+    so the switch loses nothing."""
+    if name == "image":
+        give_pictures(app, kind)
+        digest = SECTION_DIGESTS[kind]
+    else:
+        edit_published_payload(app, "hero", lambda p: p.update(portrait=DIGEST))
+        digest = DIGEST
+    before = render_public(app, template)
+    marker = PICTURE_MARKERS[template].get((kind, name))
+    hide(app, kind, name)
+    after = render_public(app, template)
+    if marker is None:
+        assert after == before, (template, kind, name)
+    else:
+        assert marker in band_markup(before, kind), (template, kind, name)
+        assert marker not in band_markup(after, kind), (template, kind, name)
+        assert bindings(after) == bindings(before)
+    conn = database.connect(app.config["DATABASE"])
+    try:
+        (published,) = conn.execute(
+            "SELECT published FROM sections WHERE kind = ?", (kind,)
+        ).fetchone()
+    finally:
+        conn.close()
+    assert json.loads(published)[name] == digest
 
 
 def assert_no_empty_wrapper(app, template):
@@ -1438,8 +1484,9 @@ def give_pictures(app, *kinds):
 
 def copy_names(kind):
     """The switchable elements of KIND's copy half: every HIDEABLE name but
-    the label, which sits outside both halves."""
-    return [name for name in HIDEABLE[kind] if name != "section_label"]
+    the label, which sits outside both halves, and the picture, which is the
+    other half."""
+    return [name for name in HIDEABLE[kind] if name not in ("section_label", "image")]
 
 
 class _Tree(html_parser.HTMLParser):
@@ -2142,7 +2189,8 @@ def test_split_band_blocks_in_text_half(app):
     set_layout(app, "palvelut", phone="tabs")
     media = re.search(r'<div class="v2-band-media".*?</div></div>',
                       band_markup(render_public(app, V2_TEMPLATE), "palvelut"), re.DOTALL).group(0)
-    set_blocks(app, "palvelut", [field("section_label")] + NEW_BLOCKS + [field("services")])
+    set_blocks(app, "palvelut", [field("section_label"), field("image")] + NEW_BLOCKS
+               + [field("services")])
     markup = band_markup(render_public(app, V2_TEMPLATE), "palvelut")
     assert media in markup
     assert 'role="tablist"' in markup
@@ -2432,3 +2480,208 @@ def test_alignment_rules_per_look(app, sheet):
     for selector in KEPT_OWN_LEFT[sheet]:
         own = [decls for at, sel, decls in rules if not at and sel == selector]
         assert any(("text-align", "left") in decls for decls in own), selector
+
+
+# --- LLM-COP-154: the pictures are elements -------------------------------
+#
+# The helpers are asked of both looks; tests/test_page.py imports them for
+# V1, as it does the LLM-COP-80 and LLM-COP-106 ones above.
+
+PICTURE_OF = {
+    "hero": "portrait",
+    "tietoa": "image",
+    "palvelut": "image",
+    "vastaanottoajat": "image",
+    "sijainti": "image",
+}
+
+
+def run_migration_21(app):
+    conn = database.connect(app.config["DATABASE"])
+    try:
+        database._migration_21(conn)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+# Where each look draws its picture on an untouched (seeded) page: the bytes
+# the build before LLM-COP-154 served, from the section tag to the element
+# after the picture. Literal, so the picture cannot have moved or changed a
+# byte unnoticed; {sid} is the section's id.
+UNTOUCHED_PICTURE = {
+    V1_TEMPLATE: ("hero", (
+        '<section id="hero" class="hero" data-section="{sid}" data-kind="hero">\n'
+        '  <div class="portrait">\n    \n'
+        '    <span class="portrait-icon" aria-hidden="true">&#128100;</span>\n'
+        '    <span class="portrait-label desktop-only">Muotokuva</span>\n'
+        '    <span class="portrait-label phone-only">Kuva</span>\n'
+        '    <span class="portrait-browse">or browse files</span>\n    \n'
+        '  </div>\n  \n'
+        '  <p class="kicker" data-section="{sid}" data-field="kicker">'
+    )),
+    V2_TEMPLATE: ("tietoa", (
+        '<section id="tietoa" class="v2-band v2-band-media-left"'
+        ' data-section="{sid}" data-kind="tietoa">\n'
+        '  <div class="v2-band-media"><div class="portrait circle">\n'
+        '  <span class="portrait-icon" aria-hidden="true">&#128247;</span>\n'
+        '  <span class="portrait-label">Muotokuva</span>\n'
+        '  <span class="portrait-browse">or browse files</span>\n'
+        '</div></div>\n'
+        '  <p class="section-kicker v2-section-label about-kicker"'
+        ' data-section="{sid}" data-field="section_label">'
+    )),
+}
+
+
+def assert_untouched_pages_byte_identical(app, template):
+    """LLM-COP-154 acceptance 4: a seeded site, every `blocks` null, draws
+    its picture where and as it did, and _migration_21 changes no byte of
+    it."""
+    for kind in BLOCK_KINDS:
+        assert dict(SEED_SECTIONS)[kind]["blocks"] is None, kind
+    before = render_public(app, template)
+    kind, expected = UNTOUCHED_PICTURE[template]
+    sid = section_id(before, kind)
+    assert band_markup(before, kind).startswith(expected.format(sid=sid))
+    run_migration_21(app)
+    assert render_public(app, template) == before
+
+
+def assert_each_look_its_own_pictures(app, template):
+    """LLM-COP-154 acceptance 7: with every picture set and every list
+    holding its picture's block, V1 draws only the hero's portrait and V2
+    only the bands' pictures."""
+    edit_published_payload(app, "hero", lambda p: p.update(portrait=DIGEST))
+    give_pictures(app, *SPLIT_KINDS)
+    for kind, name in PICTURE_OF.items():
+        set_blocks(app, kind, [field(name)] + [
+            field(n) for n in DEFAULT_ORDER[kind] if n != name
+        ])
+    html = render_public(app, template)
+    hero = band_markup(html, "hero")
+    if template == V1_TEMPLATE:
+        assert len(re.findall(r'class="portrait[ "]', hero)) == 1
+        assert f"/kuvat/{DIGEST}" in hero
+        assert "v2-band-media" not in html
+        for digest in SECTION_DIGESTS.values():
+            assert digest not in html
+    else:
+        assert 'class="portrait' not in hero
+        assert DIGEST not in html
+        for kind in SPLIT_KINDS:
+            band = band_markup(html, kind)
+            assert band.count('class="v2-band-media"') == 1, kind
+            assert f"/kuvat/{SECTION_DIGESTS[kind]}" in band, kind
+
+
+def test_v2_untouched_pages_byte_identical(app):
+    assert_untouched_pages_byte_identical(app, V2_TEMPLATE)
+
+
+def test_v2_each_look_its_own_pictures(app):
+    """Planted defect this catches: the field callback drawing the hero's
+    portrait on V2."""
+    assert_each_look_its_own_pictures(app, V2_TEMPLATE)
+
+
+# What an edited band served before LLM-COP-154, its list holding no picture
+# block yet: the picture in its own half, the blocks in the copy half. The
+# bytes the build before it rendered, {sid} the section's id.
+EDITED_BANDS = {
+    "tietoa": (
+        {"section_label": "Minusta", "nostolause": "Lause"},
+        '<section id="tietoa" class="v2-band v2-band-media-left" data-section="{sid}"'
+        ' data-kind="tietoa">\n'
+        '  <div class="v2-band-media"><div class="portrait circle has-image">\n'
+        '  <img class="portrait-image" src="/kuvat/' + SECTION_DIGESTS["tietoa"]
+        + '" alt="">\n</div></div>\n'
+        '  <p class="section-kicker v2-section-label about-kicker" data-section="{sid}"'
+        ' data-field="section_label">Minusta</p>\n'
+        '  <div class="v2-band-copy"><div class="v2-blocks"><h2 class="v2-band-heading"'
+        ' data-section="{sid}" data-field="nostolause">Lause</h2></div></div>\n'
+        '</section>',
+    ),
+    "palvelut": (
+        {"section_label": "Palvelut", "more_label": "Kaikki"},
+        '<section id="palvelut" class="v2-band v2-band-media-right" data-section="{sid}"'
+        ' data-kind="palvelut">\n'
+        '  <div class="v2-band-media"><div class="portrait circle has-image">\n'
+        '  <img class="portrait-image" src="/kuvat/' + SECTION_DIGESTS["palvelut"]
+        + '" alt="">\n</div></div>\n'
+        '  <p class="section-kicker v2-section-label" data-section="{sid}"'
+        ' data-field="section_label">Palvelut</p>\n'
+        '  <div class="v2-band-copy"><div class="v2-blocks"><a class="v2-band-link'
+        ' all-services" href="#palvelut" data-section="{sid}" data-field="more_label">'
+        'Kaikki</a></div></div>\n'
+        '</section>',
+    ),
+}
+
+
+def test_v2_edited_band_bytes_after_migration(app):
+    """LLM-COP-154 acceptance 5: an edited band, stored before the upgrade
+    without a picture block, is served after _migration_21 byte for byte as
+    it was, its picture still in .v2-band-media (the owner's Q3: the picture
+    keeps its half until the grid places it) and the alternation unchanged.
+    Planted defect this catches: flow drawing the `image` block inside
+    .v2-blocks."""
+    give_pictures(app, "tietoa", "palvelut")
+    for kind, (texts, _expected) in EDITED_BANDS.items():
+        rest = [name for name in texts if name != "section_label"]
+        set_blocks(app, kind, [field("section_label")] + [field(n) for n in rest],
+                   **texts)
+    run_migration_21(app)
+    html = render_public(app, V2_TEMPLATE)
+    for kind, (_texts, expected) in EDITED_BANDS.items():
+        band = band_markup(html, kind)
+        band = band[:band.index("</section>") + len("</section>")]
+        assert band == expected.format(sid=section_id(html, kind)), kind
+
+
+def assert_picture_switch_in_both_modes(app, template):
+    """LLM-COP-154 acceptance 8: a picture switched off is not drawn, in an
+    untouched section and in an edited one."""
+    edit_published_payload(app, "hero", lambda p: p.update(portrait=DIGEST))
+    give_pictures(app, *SPLIT_KINDS)
+    for mode in ("built-in", "blocks"):
+        if mode == "blocks":
+            for kind in PICTURE_OF:
+                set_blocks(app, kind, [field(n) for n in DEFAULT_ORDER[kind]])
+        for kind, name in PICTURE_OF.items():
+            hide(app, kind, name)
+        html = render_public(app, template)
+        assert 'class="portrait' not in band_markup(html, "hero"), mode
+        assert "v2-band-media" not in html, mode
+        for kind in SPLIT_KINDS:
+            # The text is still there: only the picture went.
+            assert 'data-field="section_label"' in band_markup(html, kind), (mode, kind)
+        for kind, name in PICTURE_OF.items():
+            hide(app, kind)
+
+
+def test_v2_picture_switch(app):
+    """Planted defects this catches: the tietoa built-in half drawn whatever
+    the switch; has_media ignoring the switch (the next band's side)."""
+    assert_picture_switch_in_both_modes(app, V2_TEMPLATE)
+    give_pictures(app, "tietoa", "palvelut")
+    for blocks in (None, "edited"):
+        if blocks:
+            set_blocks(app, "tietoa", [field(n) for n in DEFAULT_ORDER["tietoa"]])
+            set_blocks(app, "palvelut", [field(n) for n in DEFAULT_ORDER["palvelut"]])
+        hide(app, "tietoa")
+        assert band_classes(render_public(app, V2_TEMPLATE))["palvelut"] == (
+            "v2-band-media-right"
+        ), blocks
+        hide(app, "tietoa", "image")
+        classes = band_classes(render_public(app, V2_TEMPLATE))
+        # tietoa without its picture is a band with none, and palvelut, now
+        # the first band with a picture, takes the left.
+        assert classes["tietoa"] == "v2-band-prose", blocks
+        assert classes["palvelut"] == "v2-band-media-left", blocks
+    # Deleted from an edited band's list, as switched off.
+    hide(app, "tietoa")
+    set_blocks(app, "tietoa", [field(n) for n in DEFAULT_ORDER["tietoa"] if n != "image"])
+    classes = band_classes(render_public(app, V2_TEMPLATE))
+    assert classes["tietoa"] == "v2-band-prose"
+    assert classes["palvelut"] == "v2-band-media-left"

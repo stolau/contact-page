@@ -74,7 +74,12 @@ REFUSED = [
     ("facts-on-sijainti", "sijainti", [{"type": "field", "name": "facts"}], 1),
     ("header-contact", "hero", [{"type": "field", "name": "header_contact"}], 1),
     ("notice-off-yhteydenotto", "tietoa", [{"type": "field", "name": "notice"}], 1),
-    ("a-picture-key", "tietoa", [{"type": "field", "name": "image"}], 1),
+    # A picture on a kind that has no such picture (LLM-COP-154).
+    ("image-on-hero", "hero", [{"type": "field", "name": "image"}], 1),
+    ("portrait-on-tietoa", "tietoa", [{"type": "field", "name": "portrait"}], 1),
+    ("image-on-yhteydenotto", "yhteydenotto", [
+        {"type": "field", "name": "image"}], 1),
+    ("background-on-hero", "hero", [{"type": "field", "name": "background"}], 1),
     ("name-not-text", "tietoa", [{"type": "field", "name": ["facts"]}], 1),
     # The same element twice.
     ("duplicate-element", "tietoa", [
@@ -367,6 +372,41 @@ def test_elements_are_hideable_without_the_header_button_plus_the_notice():
         assert list(ELEMENTS[kind]) == expected, kind
 
 
+PICTURE_KINDS = {
+    "hero": "portrait",
+    "tietoa": "image",
+    "palvelut": "image",
+    "vastaanottoajat": "image",
+    "sijainti": "image",
+}
+
+
+@pytest.mark.parametrize("kind", sorted(FIELDS))
+def test_picture_is_an_element(app, logged_in_admin, kind):
+    """LLM-COP-154 acceptance 1: the hero's portrait and each band's image
+    are field blocks of their own kind and of no other, stored as sent, and
+    once per list like any element. Planted defects this catches: ELEMENTS
+    left without the pictures (every accept below 400s); `image` added to
+    tietoa alone (the other three bands 400)."""
+    own = PICTURE_KINDS.get(kind)
+    for name in ("portrait", "image"):
+        block = {"type": "field", "name": name}
+        response = put_blocks(logged_in_admin, app, kind, [block])
+        if name == own:
+            assert response.status_code == 200, (kind, response.get_data(as_text=True))
+            assert stored_blocks(app, kind) == [block]
+            assert name in ELEMENTS[kind] and name in HIDEABLE[kind]
+        else:
+            assert response.status_code == 400, (kind, name)
+            assert name not in ELEMENTS[kind]
+    if own:
+        twice = put_blocks(logged_in_admin, app, kind, [
+            {"type": "field", "name": own}, heading(), {"type": "field", "name": own},
+        ])
+        assert twice.status_code == 400
+        assert twice.get_json()["errors"]["blocks"].startswith("lohko 3: ")
+
+
 def test_default_order_holds_every_element_once():
     assert set(DEFAULT_ORDER) == set(FIELDS)
     for kind, order in DEFAULT_ORDER.items():
@@ -377,6 +417,7 @@ def test_default_order_holds_every_element_once():
 # The list elements and the notice carry no data-field in page.html; each is
 # found by the class of the one element that draws it.
 _MARKERS = {
+    "portrait": "portrait",
     "fact-cards": "facts",
     "about-facts": "facts",
     "service-cards": "services",
@@ -391,7 +432,9 @@ _TOKEN = re.compile(
 def test_default_order_matches_templates(app):
     """DEFAULT_ORDER[kind] is the order page.html's built-in macro draws the
     kind's elements in, read off the served page of a seeded install with
-    every section shown and the availability notice on."""
+    every section shown and the availability notice on. A band's `image` is
+    exempt by name: Perus draws no band picture (LLM-COP-154), so the
+    template holds nothing to read its place off."""
     edit_published_payload(
         app, "yhteydenotto",
         lambda p: p.update(notice_on="on", notice_text="Lomalla"),
@@ -415,7 +458,10 @@ def test_default_order_matches_templates(app):
         )
     assert set(drawn) == set(FIELDS)
     for kind in FIELDS:
-        assert drawn[kind] == DEFAULT_ORDER[kind], kind
+        assert drawn[kind] == tuple(
+            name for name in DEFAULT_ORDER[kind] if name != "image"
+        ), kind
+    assert DEFAULT_ORDER["hero"][0] == "portrait"
 
 
 # --- blank and seeded payloads -----------------------------------------------

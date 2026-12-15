@@ -801,9 +801,37 @@ def test_switched_off_element_keeps_its_slot(page, expect, live_app):
     with page.expect_navigation():
         page.keyboard.press("Enter")
     assert len(writes) == 1
+    # The portrait keeps its slot too, first (LLM-COP-154): it is not a
+    # text element and is not dragged on the page.
     assert stored_names(drafts_by_kind(live_app)["hero"]["blocks"]) == [
-        "kicker", "title", "subtitle", "ingress", "ingress_mobile", "facts",
-        "contact_label", "credentials", "services_label",
+        "portrait", "kicker", "title", "subtitle", "ingress", "ingress_mobile",
+        "facts", "contact_label", "credentials", "services_label",
+    ]
+
+
+def test_move_keeps_portrait_block(page, expect, live_app):
+    """LLM-COP-154 acceptance 10 (V1): on an edited hero whose list holds
+    the portrait between the title and the subtitle, Ylös on the subtitle's
+    grip (above the title, the drawn element before it) writes one list
+    with the portrait still in it, every other block kept. The portrait is
+    drawn and has no grip of its own.
+    Plant: the written list rebuilt from the drawn entries only."""
+    order = ["kicker", "title", "portrait", "subtitle", "credentials"]
+    write_draft(live_app, "hero", lambda payload: payload.update(
+        blocks=[{"type": "field", "name": name} for name in order]
+    ))
+    writes = open_page(page, live_app)
+    hero = band(page, "hero")
+    expect(hero.locator(".portrait")).to_have_count(1)
+    expect(hero.locator(".portrait[data-block]")).to_have_count(0)
+    expect(hero.locator('.direct-grip[aria-label="Siirrä: portrait"]')).to_have_count(0)
+    hero.locator('.direct-grip[aria-label="Siirrä: Alaotsikko"]').focus()
+    page.keyboard.press("Enter")
+    with page.expect_navigation():
+        page.keyboard.press("Enter")
+    assert len(writes) == 1
+    assert stored_names(drafts_by_kind(live_app)["hero"]["blocks"]) == [
+        "kicker", "subtitle", "title", "portrait", "credentials",
     ]
 
 

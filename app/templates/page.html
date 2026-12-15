@@ -30,7 +30,23 @@
   section tag's class, from LLM-COP-128's text_align filter over a fixed
   vocabulary, and nothing at all for "" (Oletus), so a section nobody
   aligned serves the bytes it served before. style.css draws the classes.
-  #}{% macro align_class(p) %}{% set align = p.text_align|text_align %}{% if align %} align-{{ align }}{% endif %}{% endmacro %}
+  #}{% macro align_class(p) %}{% set align = p.text_align|text_align %}{% if align %} align-{{ align }}{% endif %}{% endmacro %}{#
+
+  The hero's portrait (see the hero macro for its source and alt). One
+  definition, so the untouched hero and a portrait field block in an edited
+  one (LLM-COP-154) draw the same bytes. No data-field: it is not text the
+  in-place editor could bind. #}{% macro portrait_slot(src, alt) -%}
+<div class="portrait{% if src %} has-image{% endif %}">
+    {% if src %}
+    <img class="portrait-image" src="{{ src }}" alt="{{ alt }}">
+    {% else %}
+    <span class="portrait-icon" aria-hidden="true">&#128100;</span>
+    <span class="portrait-label desktop-only">Muotokuva</span>
+    <span class="portrait-label phone-only">Kuva</span>
+    <span class="portrait-browse">or browse files</span>
+    {% endif %}
+  </div>
+{%- endmacro %}
 
 {% macro service_card(name) -%}
 <li class="service-card">
@@ -64,7 +80,8 @@
   in-place editor must not bind a list. Off, it adds no byte. #}{% macro field_element(kind, p, sid, name, form_off) -%}
 {%- if p|shown(name) -%}
 {%- if kind == 'hero' -%}
-  {%- if name == 'kicker' %}<p class="kicker" data-section="{{ sid }}" data-field="kicker">{{ p.kicker }}</p>
+  {%- if name == 'portrait' %}{{ portrait_slot(p.portrait|image_url, p.portrait_alt) }}
+  {%- elif name == 'kicker' %}<p class="kicker" data-section="{{ sid }}" data-field="kicker">{{ p.kicker }}</p>
   {%- elif name == 'title' %}<h1 class="main-heading" data-section="{{ sid }}" data-field="title">{{ p.title }}</h1>
   {%- elif name == 'subtitle' %}<p class="subtitle" data-section="{{ sid }}" data-field="subtitle">{{ p.subtitle }}</p>
   {%- elif name == 'ingress' %}<p class="intro desktop-only" data-section="{{ sid }}" data-field="ingress">{{ p.ingress|render_rich }}</p>
@@ -136,16 +153,9 @@
    (app/sections.py). #}
 {% set portrait_src = p.portrait|image_url %}
 <section id="{{ anchors['hero'] }}" class="hero{{ align_class(p) }}" data-section="{{ sid }}" data-kind="hero">
-  <div class="portrait{% if portrait_src %} has-image{% endif %}">
-    {% if portrait_src %}
-    <img class="portrait-image" src="{{ portrait_src }}" alt="{{ p.portrait_alt }}">
-    {% else %}
-    <span class="portrait-icon" aria-hidden="true">&#128100;</span>
-    <span class="portrait-label desktop-only">Muotokuva</span>
-    <span class="portrait-label phone-only">Kuva</span>
-    <span class="portrait-browse">or browse files</span>
-    {% endif %}
-  </div>
+  {#- An untouched hero draws the portrait first, while its switch is on; an
+      edited one draws it where its field block sits (field_element). #}
+  {% if p.blocks is not block_list and p|shown('portrait') %}{{ portrait_slot(portrait_src, p.portrait_alt) }}{% endif %}
   {# Each element below is drawn only while the owner's switch for it is on
      (LLM-COP-80): `p|shown(name)` reads this section's own `hidden` list
      (app/notice.py), so a switched-off element is ABSENT from the document,

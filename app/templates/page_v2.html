@@ -125,6 +125,15 @@
   <span class="portrait-browse">or browse files</span>
   {%- endif %}
 </div>
+{%- endmacro %}{#
+
+  Whether a split band draws its picture half (LLM-COP-154): only while the
+  owner's switch for `image` is on and, in an edited band, while its list
+  still holds the image's field block. A band without it is drawn as a band
+  with no picture, and the alternation below does not count it. Defined
+  outside the block-mode definitions because the built-in bodies read it
+  too. #}{% macro media_on(p) -%}
+{%- if p|shown('image') and (p.blocks is not block_list or 'image' in p.blocks|selectattr('type', 'equalto', 'field')|map(attribute='name')) %}1{% endif -%}
 {%- endmacro %}{% import "_blocks.html" as blocks %}{#
 
   BLOCK MODE (LLM-COP-106), as page.html's own note under service_card
@@ -212,15 +221,16 @@
   built-in bodies do. #}{% macro tietoa_blocks(p, sid, side, ns) -%}
 {%- set flow = blocks.flow(p, sid, 'tietoa', 'v2', field_element, contact_form_off, False, direct_edit) -%}
 {%- set show_label = has_label(p) == '1' -%}
-{% set tabs = flow|trim and (p.layout_phone|layout_phone) == 'tabs' %}{% if tabs and ns %}{% set ns.tabs = true %}{% endif -%}
-<section id="{{ anchors['tietoa'] }}" class="v2-band {{ band_layout(side) }}{{ align_class(p) }}" data-section="{{ sid }}" data-kind="tietoa">
-  <div class="v2-band-media"{% if tabs %}{{ panel_attrs('tietoa', 'kuva') }}{% endif %}>{{ portrait_slot(p.image|image_url, p.image_alt, p.image_shape) }}</div>
+{%- set media = media_on(p) == '1' -%}
+{% set tabs = media and flow|trim and (p.layout_phone|layout_phone) == 'tabs' %}{% if tabs and ns %}{% set ns.tabs = true %}{% endif -%}
+<section id="{{ anchors['tietoa'] }}" class="v2-band {% if media %}{{ band_layout(side) }}{% else %}v2-band-prose{% endif %}{{ align_class(p) }}" data-section="{{ sid }}" data-kind="tietoa">
+  {% if media %}<div class="v2-band-media"{% if tabs %}{{ panel_attrs('tietoa', 'kuva') }}{% endif %}>{{ portrait_slot(p.image|image_url, p.image_alt, p.image_shape) }}</div>{% endif %}
   {% if show_label %}<p class="section-kicker v2-section-label about-kicker"{% if tabs %} id="{{ anchors['tietoa'] }}-label"{% endif %} data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}{% if tabs %}{{ band_tabs('tietoa', show_label, p.section_label) }}{% endif %}
   {% if flow|trim %}<div class="v2-band-copy"{% if tabs %}{{ panel_attrs('tietoa', 'teksti') }}{% endif %}><div class="v2-blocks">{{ flow }}</div></div>{% endif %}
 </section>
 {%- endmacro %}{% macro prose_blocks(kind, p, sid, side, ns) -%}
 {%- set flow = blocks.flow(p, sid, kind, 'v2', field_element, contact_form_off, False, direct_edit) -%}
-{% call prose_band(kind, p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side, has_label(p) == '1', flow|trim != '', p.layout_phone|layout_phone, ns, align_class(p)) %}<div class="v2-blocks">{{ flow }}</div>{% endcall %}
+{% call prose_band(kind, p.section_label, sid, (p.image|image_url) if media_on(p) == '1' else None, p.image_alt, p.image_shape, side, has_label(p) == '1', flow|trim != '', p.layout_phone|layout_phone, ns, align_class(p)) %}<div class="v2-blocks">{{ flow }}</div>{% endcall %}
 {%- endmacro %}
 
 {# ---- hero: v2-cp-hero and v2-cp-phone-hero ----------------------------
@@ -323,7 +333,10 @@
    placeholder `when: no portrait image has been uploaded`, while
    v2-cp-section-prose.prose-section's note says a band with no image runs its
    text in the left column with the right column empty. So the placeholder's
-   word "Muotokuva" is only ever reachable on this band.
+   word "Muotokuva" is only ever reachable on this band. The one exception
+   is the owner's (LLM-COP-154): with the picture switched off, or its block
+   deleted from an edited band, the band is drawn without its picture half,
+   in the prose layout a prose band with no picture has.
 
    `side` is a parameter like every other band's, NOT the hardcoded
    v2-band-media-left it used to be: PUT /api/sections/order (app/sectionlist.py)
@@ -331,12 +344,13 @@
    picture" is an owner-editable fact. See the dispatch loop below. `full` is
    the owner's Leveä (LLM-COP-84): one column, the picture above the copy.
 
-   The picture half is never empty here (the placeholder fills it), so the
-   phone switch is drawn whenever the copy half is (see band_tabs). #}
+   The picture half is never empty while it is drawn (the placeholder fills
+   it), so the phone switch is drawn whenever both halves are (see
+   band_tabs). #}
 {% macro tietoa(p, sid='', side='left', ns=None) -%}
-{% if p.blocks is block_list %}{{ tietoa_blocks(p, sid, side, ns) }}{% else %}{% set tabs = (p|shown('nostolause') or p|shown('leipäteksti') or p|shown('facts')) and (p.layout_phone|layout_phone) == 'tabs' %}{% if tabs and ns %}{% set ns.tabs = true %}{% endif -%}
-<section id="{{ anchors['tietoa'] }}" class="v2-band {{ band_layout(side) }}{{ align_class(p) }}" data-section="{{ sid }}" data-kind="tietoa">
-  <div class="v2-band-media"{% if tabs %}{{ panel_attrs('tietoa', 'kuva') }}{% endif %}>{{ portrait_slot(p.image|image_url, p.image_alt, p.image_shape) }}</div>
+{% if p.blocks is block_list %}{{ tietoa_blocks(p, sid, side, ns) }}{% else %}{% set media = media_on(p) == '1' %}{% set tabs = media and (p|shown('nostolause') or p|shown('leipäteksti') or p|shown('facts')) and (p.layout_phone|layout_phone) == 'tabs' %}{% if tabs and ns %}{% set ns.tabs = true %}{% endif -%}
+<section id="{{ anchors['tietoa'] }}" class="v2-band {% if media %}{{ band_layout(side) }}{% else %}v2-band-prose{% endif %}{{ align_class(p) }}" data-section="{{ sid }}" data-kind="tietoa">
+  {% if media %}<div class="v2-band-media"{% if tabs %}{{ panel_attrs('tietoa', 'kuva') }}{% endif %}>{{ portrait_slot(p.image|image_url, p.image_alt, p.image_shape) }}</div>{% endif %}
   {% if p|shown('section_label') %}<p class="section-kicker v2-section-label about-kicker"{% if tabs %} id="{{ anchors['tietoa'] }}-label"{% endif %} data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif %}{% if tabs %}{{ band_tabs('tietoa', p|shown('section_label'), p.section_label) }}{% endif %}
   {% if p|shown('nostolause') or p|shown('leipäteksti') or p|shown('facts') %}
   <div class="v2-band-copy"{% if tabs %}{{ panel_attrs('tietoa', 'teksti') }}{% endif %}>
@@ -391,7 +405,7 @@
 {%- endmacro %}
 
 {% macro palvelut(p, sid='', side='left', ns=None) -%}
-{% if p.blocks is block_list %}{{ prose_blocks('palvelut', p, sid, side, ns) }}{% else %}{% call prose_band('palvelut', p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side, p|shown('section_label'), p|shown('services') or p|shown('more_label'), p.layout_phone|layout_phone, ns, align_class(p)) %}
+{% if p.blocks is block_list %}{{ prose_blocks('palvelut', p, sid, side, ns) }}{% else %}{% call prose_band('palvelut', p.section_label, sid, (p.image|image_url) if media_on(p) == '1' else None, p.image_alt, p.image_shape, side, p|shown('section_label'), p|shown('services') or p|shown('more_label'), p.layout_phone|layout_phone, ns, align_class(p)) %}
   {% if p|shown('services') %}
   <ul class="v2-service-list"{% if direct_edit %} data-element="services"{% endif %}>
     {% for name in p.services %}<li class="v2-service-item">{{ name }}</li>{% endfor %}
@@ -402,7 +416,7 @@
 {%- endmacro %}
 
 {% macro vastaanottoajat(p, sid='', side='left', ns=None) -%}
-{% if p.blocks is block_list %}{{ prose_blocks('vastaanottoajat', p, sid, side, ns) }}{% else %}{% call prose_band('vastaanottoajat', p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side, p|shown('section_label'), p|shown('days') or p|shown('booking_note'), p.layout_phone|layout_phone, ns, align_class(p)) %}
+{% if p.blocks is block_list %}{{ prose_blocks('vastaanottoajat', p, sid, side, ns) }}{% else %}{% call prose_band('vastaanottoajat', p.section_label, sid, (p.image|image_url) if media_on(p) == '1' else None, p.image_alt, p.image_shape, side, p|shown('section_label'), p|shown('days') or p|shown('booking_note'), p.layout_phone|layout_phone, ns, align_class(p)) %}
   {# Its own item class, not v2-fact-line: opening hours are not the fact
      row the prose and portrait bands draw, and one class for both would
      make either one uncountable on its own. #}
@@ -421,7 +435,7 @@
 {%- endmacro %}
 
 {% macro sijainti(p, sid='', side='left', ns=None) -%}
-{% if p.blocks is block_list %}{{ prose_blocks('sijainti', p, sid, side, ns) }}{% else %}{% call prose_band('sijainti', p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side, p|shown('section_label'), p|shown('address'), p.layout_phone|layout_phone, ns, align_class(p)) %}
+{% if p.blocks is block_list %}{{ prose_blocks('sijainti', p, sid, side, ns) }}{% else %}{% call prose_band('sijainti', p.section_label, sid, (p.image|image_url) if media_on(p) == '1' else None, p.image_alt, p.image_shape, side, p|shown('section_label'), p|shown('address'), p.layout_phone|layout_phone, ns, align_class(p)) %}
   <p class="v2-band-note v2-address" data-section="{{ sid }}" data-field="address">{{ p.address }}</p>
 {% endcall %}{% endif %}{# end of the built-in body #}
 {%- endmacro %}
@@ -567,13 +581,15 @@
 
    tietoa counts as a media band whether or not its image is set, because it
    draws its slot either way (see its macro); a prose band counts only when it
-   has a picture. section.payload.image is safe on hero and yhteydenotto,
-   which declare no such key: Jinja answers Undefined and image_url
+   has a picture. Neither counts while media_on says its picture half is not
+   drawn (switched off, or its block deleted: LLM-COP-154).
+   section.payload.image is safe on hero and yhteydenotto, which declare no
+   such key: Jinja answers Undefined and image_url
    type-guards before it pattern-matches (app/images.py). #}
 <main class="v2-main">
   {% set band = namespace(media=0, tabs=false) %}
   {% for section in sections %}
-    {% set has_media = section.kind == 'tietoa' or (section.payload.image|image_url) %}
+    {% set has_media = (section.kind == 'tietoa' or (section.payload.image|image_url)) and media_on(section.payload) == '1' %}
     {% if has_media %}{% set band.media = band.media + 1 %}{% endif %}
     {% set side = section.payload.layout_desktop|layout_desktop or ('left' if band.media % 2 == 1 else 'right') %}
     {% if section.kind == 'hero' %}{{ hero(section.payload, section.id) }}

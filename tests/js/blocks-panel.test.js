@@ -291,3 +291,24 @@ test("the type words are handed to the page's drag, one per block type (LLM-COP-
     email: "Sähköposti"
   });
 });
+
+test("a picture row is named Kuva · Muotokuva or Kuva · Kuva, never its key (LLM-COP-154)", () => {
+  // The pictures have no FIELD_LABELS entry, so without the panel's own
+  // label a migrated list would show the raw key.
+  const { typeWords, elementTypes, elementLabels } = panel();
+  for (const [name, label] of [["portrait", "Muotokuva"], ["image", "Kuva"]]) {
+    assert.strictEqual(typeWords[elementTypes[name]], "Kuva", name);
+    assert.strictEqual(elementLabels[name], label, name);
+  }
+});
+
+test("only a band's picture row stays in place; the portrait moves (LLM-COP-154)", () => {
+  // No look draws a band's picture at its index until LLM-COP-147, so its
+  // row gets no grip, no Ylös/Alas and no Siirrä; the Perus portrait is
+  // drawn where its block sits, so its row moves like any other.
+  const { stays } = panel();
+  assert.strictEqual(stays({ type: "field", name: "image" }), true);
+  assert.strictEqual(stays({ type: "field", name: "portrait" }), false);
+  assert.strictEqual(stays({ type: "field", name: "section_label" }), false);
+  assert.strictEqual(stays({ type: "picture", image: "", alt: "" }), false);
+});

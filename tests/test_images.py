@@ -1343,6 +1343,21 @@ def test_a_digest_in_the_hero_portrait_is_referenced(app, logged_in_admin):
     assert ref in referenced_now(app)
 
 
+@pytest.mark.parametrize("kind, name", [("hero", "portrait"), ("tietoa", "image")])
+def test_a_switched_off_picture_is_still_referenced(app, logged_in_admin, kind, name):
+    """LLM-COP-154 acceptance 8: switching a picture off writes only its name
+    into `hidden`; the reference stays in its key and is still counted, so
+    the picture comes back when switched on and a sweep never deletes it.
+    Planted defect this catches: hiding clearing the key."""
+    ref = upload_aged(app, logged_in_admin, PICTURE_X)
+    save_draft(logged_in_admin, app, kind, **{name: ref})
+    save_draft(logged_in_admin, app, kind, hidden=[name])
+    stored = json.loads(section_row(app, kind)["draft"])
+    assert stored["hidden"] == [name]
+    assert stored[name] == ref
+    assert ref in referenced_now(app)
+
+
 def test_a_digest_typed_into_a_plain_text_field_is_referenced(
     app, logged_in_admin
 ):

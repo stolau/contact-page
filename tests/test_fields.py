@@ -310,16 +310,15 @@ def test_every_new_key_is_a_labelled_plain_field(kind, name):
     assert FIELD_LABELS[kind][name]
 
 
-# What HIDEABLE must never name (LLM-COP-83): the pictures, their alt text
-# and crop (the owner's answer: a picture is removed by clearing it), the
-# site-wide chrome parked on the hero, the flags, and `hidden` itself. Written
-# out rather than derived, the NEW_FIELD_TAILS rule.
+# What HIDEABLE must never name (LLM-COP-83): the pictures' alt text and
+# crop, the hero's background, the site-wide chrome parked on the hero, the
+# flags, and `hidden` itself. The hero's portrait and each band's image are
+# switchable since LLM-COP-154 (PICTURES below). Written out rather than
+# derived, the NEW_FIELD_TAILS rule.
 NOT_HIDEABLE = {
-    "portrait",
     "portrait_alt",
     "background",
     "background_alt",
-    "image",
     "image_alt",
     "image_shape",
     "brand",
@@ -333,6 +332,15 @@ NOT_HIDEABLE = {
     "hidden",
 }
 
+# The one switchable picture of each kind that has one (LLM-COP-154).
+PICTURES = {
+    "hero": "portrait",
+    "tietoa": "image",
+    "palvelut": "image",
+    "vastaanottoajat": "image",
+    "sijainti": "image",
+}
+
 
 def test_hideable_names_are_fields():
     """Every switchable name is a key of its own kind, except hero's
@@ -340,8 +348,9 @@ def test_hideable_names_are_fields():
     picture, alt text or chrome key, no name repeats, and every kind carries
     `hidden`, a list of plain strings with no label — followed by
     LLM-COP-89's two layout keys on the four split kinds, LLM-COP-105's
-    blocks and LLM-COP-128's text_align. Planted defect
-    this catches: `portrait` added to HIDEABLE["hero"]."""
+    blocks and LLM-COP-128's text_align. The pictures are switchable on
+    their own kind only (LLM-COP-154). Planted defects this catches:
+    `background` added to HIDEABLE["hero"]; `image` left off a band."""
     assert list(HIDEABLE) == list(FIELDS)
     for kind, names in HIDEABLE.items():
         assert names, kind
@@ -351,6 +360,9 @@ def test_hideable_names_are_fields():
                 continue
             assert name in FIELDS[kind], (kind, name)
         assert not set(names) & NOT_HIDEABLE, kind
+        assert set(names) & {"portrait", "image"} == (
+            {PICTURES[kind]} if kind in PICTURES else set()
+        ), kind
         tail = (
             ["hidden"]
             + (LAYOUT_KEYS if kind in SPLIT_KINDS else [])

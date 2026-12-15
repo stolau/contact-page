@@ -301,11 +301,15 @@ FIELDS = {
 # payload's `hidden` list may hold. Every name is a key of its kind in FIELDS
 # except hero's header_contact, which is the page header's contact button:
 # it has no text field of its own (it reuses the dialog), so the switch is
-# all there is of it. A list field is one name, switched as a whole. Pictures,
-# their alt text and crop, and the site-wide chrome keys are deliberately
-# absent: an owner removes a picture by clearing it.
+# all there is of it. A list field is one name, switched as a whole. The
+# hero's portrait and each band's image are elements too (LLM-COP-154, the
+# back end of LLM-COP-145): switched off, the picture is not drawn and its
+# stored reference stays, so it is still counted as in use. Their alt text
+# and crop, the hero's background and the site-wide chrome keys are not
+# switchable.
 HIDEABLE = {
     "hero": (
+        "portrait",
         "kicker",
         "title",
         "subtitle",
@@ -317,9 +321,9 @@ HIDEABLE = {
         "credentials",
         "header_contact",
     ),
-    "tietoa": ("section_label", "nostolause", "leipäteksti", "facts"),
-    "palvelut": ("section_label", "services", "more_label"),
-    "vastaanottoajat": ("section_label", "days", "booking_note"),
+    "tietoa": ("section_label", "image", "nostolause", "leipäteksti", "facts"),
+    "palvelut": ("section_label", "image", "services", "more_label"),
+    "vastaanottoajat": ("section_label", "image", "days", "booking_note"),
     "yhteydenotto": (
         "section_label",
         "body",
@@ -328,7 +332,7 @@ HIDEABLE = {
         "caveat",
         "send_label",
     ),
-    "sijainti": ("section_label", "address"),
+    "sijainti": ("section_label", "image", "address"),
 }
 
 # The edit panel's Finnish names (LLM-COP-4). Section names follow the

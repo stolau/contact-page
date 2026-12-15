@@ -11,7 +11,9 @@
       skin's own field macro (`field`), so it keeps its markup, its
       data-section/data-field binding and its show/hide switch;
       section_label is skipped here because each section draws its label in
-      its built-in place, whatever its index;
+      its built-in place, whatever its index. The pictures are field blocks
+      too (LLM-COP-154): the skin draws the hero's portrait or nothing, and
+      a band's image is drawn in the skin's picture half, not here;
     - the eight new types are drawn below, per skin, and carry no
       data-field: they are not in-place editable (LLM-COP-101, decision 7).
   A block that draws nothing — switched off, an opener while the contact
@@ -110,20 +112,23 @@ reach
    finds a block by. It is written after the first tag name — every block
    starts with a tag that has attributes — so the element keeps its own
    attributes and their order (data-section then data-field). Off, the
-   output is what it was before the argument existed. #}
+   output is what it was before the argument existed. A picture's block is
+   not marked: it is not dragged on the page yet (LLM-COP-155), so it moves
+   only in the side panel. #}
 {% macro flow(p, sid, kind, skin, field, form_off, reach=False, direct=False) -%}
 {%- set drawn = namespace(items=[]) -%}
 {%- for block in p.blocks -%}
   {%- set markup = _block(block, p, sid, kind, skin, field, form_off) -%}
-  {%- if markup|trim %}{% set drawn.items = drawn.items + [[_row(block, reach)|string, markup, loop.index0]] %}{% endif -%}
+  {%- set mark = not (block.type == 'field' and block.name in ('portrait', 'image')) -%}
+  {%- if markup|trim %}{% set drawn.items = drawn.items + [[_row(block, reach)|string, markup, loop.index0, mark]] %}{% endif -%}
 {%- endfor -%}
-{%- for row, markup, index in drawn.items -%}
+{%- for row, markup, index, mark in drawn.items -%}
   {%- set before = loop.previtem[0] if not loop.first else '' -%}
   {%- set after = loop.nextitem[0] if not loop.last else '' -%}
   {%- if row and row != before -%}
     {%- if row == 'cta' %}<div class="cta-row {{ _c(skin, 'cta-row') }}">{% else %}<div class="{{ _c(skin, 'reach') }}">{% endif -%}
   {%- endif -%}
-  {%- if direct %}{{ markup|replace(' ', (' data-block="' ~ index ~ '" ')|safe, 1) }}{% else %}{{ markup }}{% endif -%}
+  {%- if direct and mark %}{{ markup|replace(' ', (' data-block="' ~ index ~ '" ')|safe, 1) }}{% else %}{{ markup }}{% endif -%}
   {%- if row and row != after %}</div>{% endif -%}
 {%- endfor -%}
 {%- endmacro %}

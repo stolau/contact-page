@@ -1150,6 +1150,75 @@ def _migration_20(conn):
             )
 
 
+def _migration_21(conn):
+    # The pictures become elements (LLM-COP-154, the back end of
+    # LLM-COP-145): the hero's portrait and each band's image are field
+    # blocks, and an absent field block means the owner deleted it, as for
+    # every other element. So every stored block list gains its picture's
+    # block where the page drew the picture a moment before the upgrade —
+    # the hero's first, a band's right after its section label (first when
+    # the label was deleted) — and the page keeps its picture. null means the
+    # built-in layout, which draws the picture as before, and is left alone.
+    #
+    # All three columns, for _migration_16's reason: restore copies
+    # previous_published verbatim into draft, and a list restored without
+    # the block would delete the picture.
+    #
+    # The literal is FROZEN and no app.blocks is imported, for the reason
+    # _migration_4 states. A list that already names its picture, and every
+    # row whose blocks is not a list, is byte-untouched; the same block at
+    # the same place in every column keeps draft == published where it held,
+    # so no badge moves.
+    pictures = {
+        "hero": "portrait",
+        "tietoa": "image",
+        "palvelut": "image",
+        "vastaanottoajat": "image",
+        "sijainti": "image",
+    }
+    columns = ("draft", "published", "previous_published")
+    rows = conn.execute(
+        "SELECT id, kind, draft, published, previous_published FROM sections"
+        " WHERE kind IN ('hero', 'tietoa', 'palvelut', 'vastaanottoajat',"
+        " 'sijainti')"
+    ).fetchall()
+    for row in rows:
+        # Indexed positionally: a migration must not depend on the caller
+        # having set sqlite3.Row (app/db.py:110-113).
+        section_id = row[0]
+        name = pictures[row[1]]
+        for offset, column in enumerate(columns, start=2):
+            text = row[offset]
+            if not text:
+                continue
+            payload = json.loads(text)
+            blocks = payload.get("blocks")
+            if not isinstance(blocks, list):
+                continue
+            names = [
+                block.get("name")
+                for block in blocks
+                if isinstance(block, dict) and block.get("type") == "field"
+            ]
+            if name in names:
+                continue
+            place = 0
+            if name == "image":
+                for index, block in enumerate(blocks):
+                    if (
+                        isinstance(block, dict)
+                        and block.get("type") == "field"
+                        and block.get("name") == "section_label"
+                    ):
+                        place = index + 1
+                        break
+            blocks.insert(place, {"type": "field", "name": name})
+            conn.execute(
+                f"UPDATE sections SET {column} = ? WHERE id = ?",
+                (json.dumps(payload, ensure_ascii=False), section_id),
+            )
+
+
 MIGRATIONS = [
     _migration_1,
     _migration_2,
@@ -1171,6 +1240,7 @@ MIGRATIONS = [
     _migration_18,
     _migration_19,
     _migration_20,
+    _migration_21,
 ]
 
 

@@ -41,6 +41,7 @@ from tests.test_page_v2 import (
     assert_card_inks,
     assert_contact_button_block_absent_when_form_off,
     assert_deleted_element_absent_but_kept,
+    assert_each_look_its_own_pictures,
     assert_empty_block_draws_nothing,
     assert_header_matrix,
     assert_hero_button_alone,
@@ -49,10 +50,13 @@ from tests.test_page_v2 import (
     assert_new_blocks_unbound,
     assert_no_empty_wrapper,
     assert_null_blocks_render_byte_identical,
+    assert_picture_switch_in_both_modes,
     assert_section_label_keeps_its_place,
     assert_unset_address_block_draws_nothing,
     assert_untouched_page_bytes_unchanged_by_alignment,
+    assert_untouched_pages_byte_identical,
     band_markup,
+    field,
     render_public,
     set_blocks,
 )
@@ -1375,3 +1379,41 @@ def test_each_alignment_reaches_every_section_tag(app, kind, value):
     """LLM-COP-129, V1: every kind's tag, built-in and block-mode. Planted
     defect this catches: the helper dropped from the vastaanottoajat tag."""
     assert_alignment_reaches_section_tag(app, V1_TEMPLATE, kind, value)
+
+
+# --- LLM-COP-154: the portrait is an element, V1 -----------------------------
+# The questions are tests/test_page_v2.py's, asked of page.html, plus the one
+# only V1 can answer: the portrait drawn where the hero's list puts it.
+
+
+def test_untouched_pages_byte_identical(app):
+    """Planted defect this catches: the untouched hero's portrait drawn
+    after its elements, or through the block path."""
+    assert_untouched_pages_byte_identical(app, V1_TEMPLATE)
+
+
+def test_perus_portrait_at_its_place(app):
+    """LLM-COP-154 acceptance 6: a hero list [kicker, title, portrait,
+    subtitle] draws one portrait, between the title and the subtitle, inside
+    the hero's block column and with no data-field. Planted defect this
+    catches: page.html still drawing the slot before block_body (the
+    portrait twice, or on top)."""
+    set_blocks(app, "hero", [field(n) for n in ("kicker", "title", "portrait", "subtitle")])
+    hero = band_markup(render_public(app, V1_TEMPLATE), "hero")
+    assert len(re.findall(r'class="portrait[ "]', hero)) == 1
+    at = hero.index('class="portrait')
+    assert hero.index('data-field="title"') < at < hero.index('data-field="subtitle"')
+    assert hero.index('<div class="blocks">') < at
+    assert 'data-field="portrait"' not in hero
+
+
+def test_each_look_its_own_pictures(app):
+    """Planted defect this catches: page.html's field callback drawing a
+    band's picture."""
+    assert_each_look_its_own_pictures(app, V1_TEMPLATE)
+
+
+def test_picture_switch(app):
+    """Planted defect this catches: the untouched hero's slot drawn whatever
+    the switch."""
+    assert_picture_switch_in_both_modes(app, V1_TEMPLATE)

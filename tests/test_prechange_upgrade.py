@@ -762,7 +762,7 @@ def test_the_frozen_v6_install_upgrades_with_every_badge_unchanged(tmp_path):
     database.migrate(conn)
 
     (version,) = conn.execute("PRAGMA user_version").fetchone()
-    assert version == len(database.MIGRATIONS) == 20
+    assert version == len(database.MIGRATIONS) == 21
     stored = rows_by_kind(conn)
     for kind, row in stored.items():
         assert badge(row["state"], row["draft"], row["published"]) == (
@@ -2551,7 +2551,7 @@ def test_migration_20_keeps_every_published_page_byte_identical(
     after = serve_both()  # create_app migrates the store it opens: the upgrade
 
     version, rows_after = stored_state()
-    assert version == len(database.MIGRATIONS) == 20
+    assert version == len(database.MIGRATIONS) == 21
     assert after[""] == before[""]
     assert after["v2"] == before["v2"]
     # Not vacuous: the two styles are different pages, and the owner's

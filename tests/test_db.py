@@ -2031,7 +2031,7 @@ def test_migration_15_writes_no_section_payload(tmp_path):
     c.close()
 
 
-def test_the_migration_head_is_twenty(tmp_path):
+def test_the_migration_head_is_twenty_one(tmp_path):
     """The head, named literally here and in one other place.
 
     Every other version assertion in this file is written as
@@ -2044,13 +2044,13 @@ def test_the_migration_head_is_twenty(tmp_path):
     It is not quite alone, and LLM-COP-38 corrected this line rather than
     carrying its inaccuracy forward: the second literal head is
     tests/test_prechange_upgrade.py's frozen-v6 upgrade test, which asserts
-    `version == len(database.MIGRATIONS) == 20`. Both move together, and a
+    `version == len(database.MIGRATIONS) == 21`. Both move together, and a
     re-grep for the number is what proves there is no third.
 
     It did that job for LLM-COP-30, again for USR-COP-4, again for
     LLM-COP-39, again for LLM-COP-28, again for LLM-COP-38, again for
     LLM-COP-69, again for LLM-COP-83, again for LLM-COP-89, again for
-    LLM-COP-105 and again for LLM-COP-128, each of which
+    LLM-COP-105, again for LLM-COP-128 and again for LLM-COP-154, each of which
     found it red and moved it here rather than silencing it. Rename it with
     the number, so the test's name keeps stating the head instead of a head
     it used to have.
@@ -2068,7 +2068,7 @@ def test_the_migration_head_is_twenty(tmp_path):
     both landed, neither number moved, and the reserved no-op that had been
     holding slot 12 was deleted rather than renumbered.
     """
-    assert len(database.MIGRATIONS) == 20
+    assert len(database.MIGRATIONS) == 21
     assert database.MIGRATIONS[8] is database._migration_9
     assert database.MIGRATIONS[9] is database._migration_10
     assert database.MIGRATIONS[10] is database._migration_11
@@ -2092,11 +2092,13 @@ def test_the_migration_head_is_twenty(tmp_path):
     assert database.MIGRATIONS[18] is database._migration_19
     # LLM-COP-128's `text_align`, "", on every kind.
     assert database.MIGRATIONS[19] is database._migration_20
+    # LLM-COP-154's picture field blocks in every stored block list.
+    assert database.MIGRATIONS[20] is database._migration_21
 
     c = database.connect(str(tmp_path / "head.sqlite3"))
     database.migrate(c)
     (version,) = c.execute("PRAGMA user_version").fetchone()
-    assert version == 20
+    assert version == 21
     c.close()
 
 
@@ -2467,4 +2469,130 @@ def test_migration_19_leaves_a_row_that_already_holds_the_key_untouched(
         assert after["tietoa"][column] == text, column
         # ...while a row without the key did gain it.
         assert json.loads(after["sijainti"][column])["blocks"] is None, column
+    c.close()
+
+
+# --- migration 21: the pictures become elements (LLM-COP-154) ---------------
+
+
+def _v20_store(path):
+    """A database at exactly version 20 holding the seeded site, every
+    column of every row the seeded payload. The slice and the PRAGMA are
+    literals, for the reason _v11_database states."""
+    c = database.connect(str(path))
+    for migration in database.MIGRATIONS[:20]:
+        migration(c)
+    c.execute("PRAGMA user_version = 20")
+    for position, (kind, seeded) in enumerate(SEED_SECTIONS):
+        text = json.dumps(seeded, ensure_ascii=False)
+        c.execute(
+            "INSERT INTO sections (kind, position, state, draft, published,"
+            " previous_published) VALUES (?, ?, 'published', ?, ?, ?)",
+            (kind, position, text, text, text),
+        )
+    c.commit()
+    return c
+
+
+def _with_blocks(c, kind, **columns):
+    """Store the given block lists (or None) in KIND's named columns."""
+    row = c.execute("SELECT * FROM sections WHERE kind = ?", (kind,)).fetchone()
+    for column, blocks in columns.items():
+        payload = json.loads(row[column])
+        payload["blocks"] = blocks
+        c.execute(
+            f"UPDATE sections SET {column} = ? WHERE id = ?",
+            (json.dumps(payload, ensure_ascii=False), row["id"]),
+        )
+    c.commit()
+
+
+def _f(*names):
+    return [{"type": "field", "name": name} for name in names]
+
+
+def test_migration_21_places_every_picture(tmp_path):
+    """LLM-COP-154 acceptance 3. Every stored block list of a kind with a
+    picture gains exactly one field block for it, in all three columns, at
+    the place the page drew it: first in the hero, right after a band's
+    section label, first when the label was deleted. A list already naming
+    its picture, a null list and a kind with no picture stay byte for byte;
+    draft == published holds where it held, so no badge moves. Planted
+    defects this catches: the block appended at the end; previous_published
+    skipped (a restore would then delete the picture)."""
+    c = _v20_store(tmp_path / "v20.sqlite3")
+    heading = {"type": "heading", "text": "Ääni"}
+    _with_blocks(
+        c, "hero",
+        draft=_f("title", "kicker"), published=_f("title", "kicker"),
+        previous_published=_f("kicker"),
+    )
+    _with_blocks(
+        c, "tietoa",
+        draft=_f("section_label", "nostolause"),
+        published=_f("section_label", "nostolause", "facts"),
+        previous_published=[heading] + _f("section_label", "facts"),
+    )
+    # The label deleted: the picture goes first.
+    _with_blocks(
+        c, "palvelut",
+        draft=_f("services", "more_label"), published=_f("services", "more_label"),
+        previous_published=_f("services", "more_label"),
+    )
+    # Already holding its picture, at a place of the owner's.
+    _with_blocks(
+        c, "vastaanottoajat",
+        draft=_f("section_label", "days", "image"),
+        published=_f("section_label", "days", "image"),
+        previous_published=_f("section_label", "days", "image"),
+    )
+    # A list on a kind with no picture.
+    _with_blocks(
+        c, "yhteydenotto",
+        draft=_f("section_label", "body"), published=_f("section_label", "body"),
+        previous_published=_f("section_label", "body"),
+    )
+    # sijainti keeps its seeded null in every column.
+    before = _sections_by_kind(c)
+
+    database._migration_21(c)
+    after = _sections_by_kind(c)
+
+    def blocks(kind, column):
+        return json.loads(after[kind][column])["blocks"]
+
+    assert blocks("hero", "draft") == _f("portrait", "title", "kicker")
+    assert blocks("hero", "published") == _f("portrait", "title", "kicker")
+    assert blocks("hero", "previous_published") == _f("portrait", "kicker")
+    assert blocks("tietoa", "draft") == _f("section_label", "image", "nostolause")
+    assert blocks("tietoa", "published") == _f(
+        "section_label", "image", "nostolause", "facts"
+    )
+    assert blocks("tietoa", "previous_published") == [heading] + _f(
+        "section_label", "image", "facts"
+    )
+    for column in ("draft", "published", "previous_published"):
+        assert blocks("palvelut", column) == _f("image", "services", "more_label")
+    for kind in ("vastaanottoajat", "yhteydenotto", "sijainti"):
+        for column in ("draft", "published", "previous_published"):
+            assert after[kind][column] == before[kind][column], (kind, column)
+
+    for kind, row in after.items():
+        was = before[kind]
+        assert (row["draft"] == row["published"]) == (
+            was["draft"] == was["published"]
+        ), kind
+        assert badge(row["state"], row["draft"], row["published"]) == badge(
+            was["state"], was["draft"], was["published"]
+        ), kind
+        # Every other key is as it was, in its order.
+        for column in ("draft", "published", "previous_published"):
+            new, old = json.loads(row[column]), json.loads(was[column])
+            assert list(new) == list(old), (kind, column)
+            new.pop("blocks"), old.pop("blocks")
+            assert new == old, (kind, column)
+
+    # Run again, nothing moves.
+    database._migration_21(c)
+    assert _sections_by_kind(c) == after
     c.close()

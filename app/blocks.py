@@ -19,6 +19,13 @@ show/hide switch (`hidden`, which nothing here reads or writes) keep working
 on it. Deleting a built-in element removes only its field block; re-inserting
 `{"type": "field", "name": ...}` brings it back with its text unchanged.
 
+The pictures are field blocks too (LLM-COP-154, the back end of LLM-COP-145):
+the hero's `portrait` and each band's `image`, named by their key, so the
+reference stays in that key and app/images.py counts it as before. V1 draws
+the portrait where its block sits in the hero; V2 draws a band's picture in
+its own half while the list holds its block. _migration_21 gave every stored
+list its picture's block where the page drew it.
+
 The other eight types (LLM-COP-101, Q1) carry their own content. They have
 no show/hide switch: a new block is deleted instead (Q2).
 
@@ -78,8 +85,10 @@ MAX_BLOCKS = 40
 # hero's header_contact (the page header's button, which stays a switch and
 # is not in any section's flow), plus yhteydenotto's availability notice,
 # which is an element on the page but has its own Ilmoitus toggle rather
-# than a `hidden` entry. Pictures, layouts, the site-wide hero keys,
-# notice_on, form_off and the dialog's labels are not elements.
+# than a `hidden` entry. The hero's portrait and each band's image are
+# elements (LLM-COP-154); the hero's background, alt texts, crops, layouts,
+# the site-wide hero keys, notice_on, form_off and the dialog's labels are
+# not.
 ELEMENTS = {
     kind: tuple(name for name in names if name != "header_contact")
     + (("notice",) if kind == "yhteydenotto" else ())
@@ -92,9 +101,12 @@ ELEMENTS = {
 # changed (LLM-COP-101, decision 4); V2 draws yhteydenotto's caveat and send
 # button before phone and email, and its edited contact card is redrawn in
 # one column in this order (Q4). Every element, each once
-# (tests/test_blocks.py holds it to the template).
+# (tests/test_blocks.py holds it to the template). The hero's portrait is
+# first, where V1 draws it; a band's image follows its label, though no look
+# draws it at its index yet (V2 draws it in the picture half).
 DEFAULT_ORDER = {
     "hero": (
+        "portrait",
         "kicker",
         "title",
         "subtitle",
@@ -105,9 +117,9 @@ DEFAULT_ORDER = {
         "services_label",
         "credentials",
     ),
-    "tietoa": ("section_label", "nostolause", "leipäteksti", "facts"),
-    "palvelut": ("section_label", "services", "more_label"),
-    "vastaanottoajat": ("section_label", "days", "booking_note"),
+    "tietoa": ("section_label", "image", "nostolause", "leipäteksti", "facts"),
+    "palvelut": ("section_label", "image", "services", "more_label"),
+    "vastaanottoajat": ("section_label", "image", "days", "booking_note"),
     "yhteydenotto": (
         "section_label",
         "body",
@@ -117,7 +129,7 @@ DEFAULT_ORDER = {
         "caveat",
         "send_label",
     ),
-    "sijainti": ("section_label", "address"),
+    "sijainti": ("section_label", "image", "address"),
 }
 
 # Validation messages are data, as in app/sanitize.py. A message about one

@@ -10,7 +10,9 @@
  * A built-in row ({type: "field", name}) draws that element's existing
  * control through the shared builder (section-form.js) with `only`, so its
  * text stays in its own key and the switch keeps working. A new block's
- * controls are drawn here and write the block object itself.
+ * controls are drawn here and write the block object itself. The hero's
+ * portrait and a band's image are built-in rows too (LLM-COP-154), shown as
+ * Kuva · Muotokuva and Kuva · Kuva; a band's picture row is not moved.
  *
  * A row below the pinned section label is dragged by its grip to another
  * place in its list, or onto a Muut osiot row to move it to that section;
@@ -48,6 +50,8 @@
 
   // The type word a built-in element is shown by: what it is on the page.
   var ELEMENT_TYPES = {
+    portrait: "picture",
+    image: "picture",
     kicker: "text",
     title: "heading",
     subtitle: "text",
@@ -77,11 +81,18 @@
   // name: the availability notice is drawn from notice_text (its on/off flag
   // stays the Näytä ilmoitus row).
   var ELEMENT_FIELDS = { notice: "notice_text" };
-  var ELEMENT_LABELS = { notice: "Ilmoitus" };
+  // The pictures (LLM-COP-154) have no FIELD_LABELS entry, so they are
+  // named here; their file controls stay under Muut asetukset.
+  var ELEMENT_LABELS = { notice: "Ilmoitus", portrait: "Muotokuva", image: "Kuva" };
 
   // The element whose place the page fixes (LLM-COP-106): drawn first, never
   // moved, nothing inserted above it.
   var PINNED = "section_label";
+
+  // A band's picture: no look draws it at its index yet (V2 draws it in the
+  // band's picture half), so its row is not moved either, until a band can
+  // place it (LLM-COP-147). It still switches and deletes.
+  var STAYS = "image";
 
   // Where a button leads (app/blocks.py BUTTON_TARGETS), as the Kohde row
   // names it, and the targets whose href is an address that may be unset.
@@ -98,6 +109,11 @@
 
   function elementField(name) {
     return ELEMENT_FIELDS[name] || name;
+  }
+
+  // Is this the band picture's row, which is not moved (STAYS)?
+  function stays(block) {
+    return block.type === "field" && block.name === STAYS;
   }
 
   // An untouched (null) section becomes its kind's default list; a section
@@ -1087,7 +1103,9 @@
       });
       var pinned = order.length && blocks[order[0]].type === "field" &&
         blocks[order[0]].name === PINNED;
-      var movable = pinned ? order.slice(1) : order;
+      var movable = (pinned ? order.slice(1) : order).filter(function (index) {
+        return !stays(blocks[index]);
+      });
       if (!order.length) {
         // An empty list (not an untouched one, which draws its defaults):
         // the box marks where blocks go; one arrives by + Lisää or by a
@@ -1101,7 +1119,7 @@
         var row = el("div", "block-row");
         row.dataset.index = String(index);
         var neighbours = null;
-        if (!(pinned && position === 0)) {
+        if (!(pinned && position === 0) && !stays(block)) {
           var at = movable.indexOf(index);
           neighbours = {
             up: at > 0 ? movable[at - 1] : null,
@@ -1164,6 +1182,11 @@
   createBlocksPanel.newBlock = newBlock;
   createBlocksPanel.otherFields = otherFields;
   createBlocksPanel.addressUnset = addressUnset;
+  createBlocksPanel.stays = stays;
+  // What a built-in row is named by: its type word (typeWords, below) and
+  // the label the panel gives an element with no FIELD_LABELS entry.
+  createBlocksPanel.elementTypes = ELEMENT_TYPES;
+  createBlocksPanel.elementLabels = ELEMENT_LABELS;
   // The word each block type is shown by, for the drag on the page
   // (direct-edit.js, LLM-COP-127), which names the block a refused move left
   // in place.
