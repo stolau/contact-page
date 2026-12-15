@@ -153,6 +153,9 @@ SITES = (
     # "(vain Kuvallinen)" after its title, as `note`.
     Site("edit.js", "row", ".asettelu-row", ("edit",)),
     Site("edit.js", "note", ".asettelu-note", ("edit",)),
+    # The text alignment row (LLM-COP-129): refreshAlignRow hides it for a
+    # kind that declares no text_align.
+    Site("edit.js", "tasausRow", ".tasaus-row", ("edit",)),
     Site("edit.js", "savedNote", ".draft-saved-note", ("edit",)),
     Site("edit.js", "peruutaNote", ".peruuta-note", ("edit",)),
     # The footer chip of a refused save (LLM-COP-107), beside the two notes.
