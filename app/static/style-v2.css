@@ -802,9 +802,11 @@ h1, h2 { font-family: var(--v2-serif); color: var(--v2-ink); font-weight: 400; }
    button rows and the boxes the texts sit in go to the same edge — the
    hero card's content by align-items (its rule line keeps its length and
    its fact grid moves as one box), a text box by its margins, a section
-   label's rule under its label. A prose band with no picture spans both
-   columns when its text is centred or set right, as the accepted prose
-   band draws it. Tasattu justifies the paragraphs and is Vasen for
+   label's rule under its label, Tietoa's fact row as one row. A prose band
+   with no picture spans both columns when its text is centred or set
+   right, as the accepted prose band draws it; the lists, opening hours and
+   pictures in it keep the first column's width (1fr of 1.6fr, the band
+   having no gap) and place. Tasattu justifies the paragraphs and is Vasen for
    everything else; on a phone it is Vasen outright, and the phone card
    keeps its full-width stretch (both in the 720px block below). What keeps
    its look under every choice does so by its own rule: the text in a fact
@@ -818,15 +820,16 @@ h1, h2 { font-family: var(--v2-serif); color: var(--v2-ink); font-weight: 400; }
 .align-justify :is(p, .v2-hero-intro, .v2-band-body, .v2-block-text) { text-align: justify; hyphens: auto; }
 .v2-hero:is(.align-left, .align-justify) .v2-hero-card { align-items: flex-start; }
 .v2-hero.align-right .v2-hero-card { align-items: flex-end; }
-section:is(.align-left, .align-justify) :is(.v2-cta-row, .v2-block-cta-row, .v2-block-reach) { justify-content: flex-start; }
-section.align-center :is(.v2-cta-row, .v2-block-cta-row, .v2-block-reach) { justify-content: center; }
-section.align-right :is(.v2-cta-row, .v2-block-cta-row, .v2-block-reach) { justify-content: flex-end; }
+section:is(.align-left, .align-justify) :is(.v2-cta-row, .v2-block-cta-row, .v2-block-reach, .v2-fact-row:not(.v2-hours-row)) { justify-content: flex-start; }
+section.align-center :is(.v2-cta-row, .v2-block-cta-row, .v2-block-reach, .v2-fact-row:not(.v2-hours-row)) { justify-content: center; }
+section.align-right :is(.v2-cta-row, .v2-block-cta-row, .v2-block-reach, .v2-fact-row:not(.v2-hours-row)) { justify-content: flex-end; }
 section:is(.align-left, .align-justify) :is(.v2-hero-intro, .v2-fact-cards, .v2-band-body, .v2-band-note, .v2-block-text, .v2-blocks > a, .v2-blocks > button, .v2-blocks .v2-hero-rule) { margin-left: 0; margin-right: auto; }
 section.align-center :is(.v2-hero-intro, .v2-fact-cards, .v2-band-body, .v2-band-note, .v2-block-text, .v2-blocks > a, .v2-blocks > button, .v2-blocks .v2-hero-rule) { margin-left: auto; margin-right: auto; }
 section.align-right :is(.v2-hero-intro, .v2-fact-cards, .v2-band-body, .v2-band-note, .v2-block-text, .v2-blocks > a, .v2-blocks > button, .v2-blocks .v2-hero-rule) { margin-left: auto; margin-right: 0; }
 .align-center .v2-section-label::after { margin-left: auto; margin-right: auto; }
 .align-right .v2-section-label::after { margin-left: auto; }
 .v2-band-prose:is(.align-center, .align-right) > * { grid-column: 1 / -1; }
+.v2-band-prose:is(.align-center, .align-right) :is(.v2-band-copy, .v2-blocks) > :is(ul, img) { max-width: 62.5%; }
 
 /* ---- footer (v2-cp-section-contact.footer) --------------------------- */
 

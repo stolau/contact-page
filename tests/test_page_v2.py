@@ -2389,7 +2389,7 @@ PHONE = "@media (max-width: 720px)"
 KEPT_SELECTORS = (r"\.fact-card(?![\w-])", r"\.v2-fact-cards\s+li\b",
                   r"\.block-list(?![\w-])", r"\.v2-block-list(?![\w-])")
 KEPT_OWN_LEFT = {
-    "style.css": (".fact-card", ".contact-form"),
+    "style.css": (".fact-card", ".contact-form", ".block-list"),
     "style-v2.css": (".v2-fact-cards", ".v2-block-list", ".v2-contact-form",
                      ".v2-service-list"),
 }

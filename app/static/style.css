@@ -434,8 +434,12 @@ main section { padding: 3.5rem 3rem; max-width: 1100px; margin: 0 auto; }
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 1.8rem;
+  /* Its own, so its text keeps its look whatever the section's text
+     alignment (LLM-COP-129); centred in the hero below, as it inherits
+     today. */
+  text-align: left;
 }
-.hero .block-list { justify-content: center; }
+.hero .block-list { justify-content: center; text-align: center; }
 .blocks .cta-row { justify-content: flex-start; margin: 0 0 1.2rem; }
 .hero .blocks .cta-row { justify-content: center; }
 /* display: table, not inline-block: a link block is a line of its own,
@@ -489,14 +493,18 @@ main section { padding: 3.5rem 3rem; max-width: 1100px; margin: 0 auto; }
 
 /* Text alignment (LLM-COP-129, the owner's Tekstin tasaus): the section
    tag carries align-left, -center, -right or -justify only when the owner
-   chose one, so Oletus is the rules above and nothing here. Written as
-   `section.align-*` so they outrank the hero's own centring (.hero, and
-   .hero .blocks .cta-row), the phone block's included.
+   chose one, so Oletus is the rules above and nothing here. The text-align
+   rules are written as `section.align-*` (0,1,1) so they outrank the
+   hero's own `.hero { text-align: center; }`, which the phone block below
+   repeats later in the file. What keeps a button row from losing to
+   `.hero .blocks .cta-row` (0,3,0) is the `.blocks .cta-row` argument of
+   each row rule's `:is()`, which lifts the whole rule to 0,3,1.
 
    In the section the headings and paragraphs take the edge, built-in and
-   added alike; the button row and the boxes the hero's texts sit in (the
-   portrait, the ingress, the fact grid, a link, phone and email) go to the
-   same edge. Tasattu justifies the paragraphs and is Vasen for everything
+   added alike; the button rows and the boxes the texts sit in go to the
+   same edge — the hero's portrait, ingress, fact grid, link and phone and
+   email row, and below the hero the blocks column, the Tietoa columns, the
+   contact copy, the booking note and the address. Tasattu justifies the paragraphs and is Vasen for everything
    else; on a phone it is Vasen outright (the 720px block below). What
    keeps its look under every choice does so by its own rule: the text in
    a fact card, a list, the service cards, the opening hours and the
@@ -506,9 +514,9 @@ section.align-justify { text-align: left; }
 section.align-center { text-align: center; }
 section.align-right { text-align: right; }
 .align-justify :is(p, .about-body, .block-text) { text-align: justify; hyphens: auto; }
-section:is(.align-left, .align-justify) :is(.portrait, .intro, .fact-cards, .block-link) { margin-left: 0; margin-right: auto; }
-section.align-center :is(.portrait, .intro, .fact-cards, .block-link) { margin-left: auto; margin-right: auto; }
-section.align-right :is(.portrait, .intro, .fact-cards, .block-link) { margin-left: auto; margin-right: 0; }
+section:is(.align-left, .align-justify) :is(.portrait, .intro, .fact-cards, .block-link, .blocks, .about-columns, .contact-copy, .booking-note, .address) { margin-left: 0; margin-right: auto; }
+section.align-center :is(.portrait, .intro, .fact-cards, .block-link, .blocks, .about-columns, .contact-copy, .booking-note, .address) { margin-left: auto; margin-right: auto; }
+section.align-right :is(.portrait, .intro, .fact-cards, .block-link, .blocks, .about-columns, .contact-copy, .booking-note, .address) { margin-left: auto; margin-right: 0; }
 section:is(.align-left, .align-justify) :is(.cta-row, .blocks .cta-row, .block-reach) { justify-content: flex-start; }
 section.align-center :is(.cta-row, .blocks .cta-row, .block-reach) { justify-content: center; }
 section.align-right :is(.cta-row, .blocks .cta-row, .block-reach) { justify-content: flex-end; }

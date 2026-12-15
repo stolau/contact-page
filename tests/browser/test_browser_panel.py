@@ -3094,9 +3094,12 @@ def test_alignment_drawn_per_device(browser, live_app, look):
     left under Oletus). Oikea: the built-in button row and a blocks hero's
     row both at the right edge, and a fact card's text still left.
 
-    Planted defects this catches: the Oikea button-row rule losing to
-    `.hero .blocks .cta-row` / `.v2-hero-card .v2-block-cta-row` (its
-    selector written without the section prefix); a fact card inheriting
+    Planted defects this catches: the Oikea button-row rule missing the
+    added row — its `.blocks .cta-row` / `.v2-block-cta-row` argument
+    dropped, so on Perus it also loses to `.hero .blocks .cta-row` (that
+    argument, not the `section` prefix, is what lifts the rule to 0,3,1;
+    the rule written without the prefix alone still wins, in both looks);
+    a fact card inheriting
     the choice (its own `text-align: left` removed); the Vasen margins rule
     dropped (a blocks hero's rule line stays centred)."""
     ingress_pc, ingress_phone, text_box, row, blocks_row, fact = LOOKS[look]
@@ -3192,12 +3195,14 @@ def test_alignment_moves_text_and_boxes(browser, live_app, look):
     text-align rule for Keskitetty dropped; the hero's box margins for Oikea
     dropped (the V2 card's align-items for Oikea); the Keskitetty button-row
     rule dropped; the label rule's Oikea margin dropped; the prose band's
-    span dropped."""
+    span dropped; on Perus the boxes below the hero left out of the Oikea
+    margins rule (.blocks, .contact-copy); on Kuvallinen the fact row left
+    out of the Keskitetty row rule."""
     heading, hero_box, hero, added_heading, link, row, column = MOVES[look]
     edit_published_payload(live_app, "hero", lambda p: p.update(style=look))
     edit_published_payload(live_app, "palvelut", lambda p: p.update(blocks=PALVELUT_BLOCKS))
     for value, edge in EDGES.items():
-        for kind in ("hero", "tietoa", "palvelut"):
+        for kind in ("hero", "tietoa", "palvelut", "yhteydenotto"):
             edit_published_payload(live_app, kind, lambda p, v=value: p.update(text_align=v))
         context, view = aligned_page(browser, live_app, 1440)
         try:
@@ -3207,7 +3212,16 @@ def test_alignment_moves_text_and_boxes(browser, live_app, look):
             assert_at_edge(box(view, link), box(view, column), edge, (value, link))
             for selector in (row, LOOKS[look][3]):
                 assert computed(view.locator(selector).first, "justify-content") == ROW_EDGES[value], (value, selector)
+            if look == "v1":
+                # Below the hero the boxes the texts sit in go with them:
+                # the blocks column and the contact copy, each to its
+                # section's edge.
+                for inner, outer in (("#palvelut .blocks", "#palvelut"),
+                                     ("#yhteydenotto .contact-copy", "#yhteydenotto")):
+                    assert_at_edge(box(view, inner), box(view, outer), edge, (value, inner))
             if look == "v2":
+                fact_row = view.locator("#tietoa .v2-fact-row").first
+                assert computed(fact_row, "justify-content") == ROW_EDGES[value], value
                 label = view.locator("#tietoa .v2-section-label")
                 after_left = float(computed(label, "margin-left", "::after")[:-2])
                 after_right = float(computed(label, "margin-right", "::after")[:-2])
@@ -3263,3 +3277,28 @@ def test_peruuta_puts_the_alignment_mark_back(page, expect, live_app):
     expect(page.locator(".peruuta-note")).to_be_visible()
     expect(align_option(page, "")).to_have_class(re.compile(r"\bactive\b"))
     expect(page.locator(".tasaus-row .tasaus-option.active")).to_have_count(1)
+
+
+def test_alignment_keeps_lists_in_a_prose_band(browser, live_app):
+    """Kuvallinen, picture-less prose bands centred and set right: the
+    label and the text span both columns, but the service list and the
+    opening hours keep the box Oletus gives them (LLM-COP-121, Q3).
+    Planted defect this catches: the kept-width rule dropped (the list
+    widens to the whole band)."""
+    edit_published_payload(live_app, "hero", lambda p: p.update(style="v2"))
+    kept = ("#palvelut .v2-service-list", "[data-kind=vastaanottoajat] .v2-hours-row")
+    boxes = {}
+    for value in ("", "center", "right"):
+        for kind in ("palvelut", "vastaanottoajat"):
+            edit_published_payload(live_app, kind, lambda p, v=value: p.update(text_align=v))
+        context, view = aligned_page(browser, live_app, 1440)
+        try:
+            boxes[value] = {s: box(view, s) for s in kept}
+            boxes[value]["label"] = box(view, "#palvelut .v2-section-label")
+        finally:
+            context.close()
+    for value in ("center", "right"):
+        for selector in kept:
+            for side in ("left", "right"):
+                assert abs(boxes[value][selector][side] - boxes[""][selector][side]) < 2, (value, selector, side)
+        assert boxes[value]["label"]["right"] > boxes[""]["label"]["right"] + 100, value
