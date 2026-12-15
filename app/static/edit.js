@@ -51,6 +51,7 @@
   var muotoRow = document.querySelector(".muoto-row");
   var muotoOptions = document.querySelectorAll(".muoto-option");
   var asetteluRows = document.querySelectorAll(".asettelu-row");
+  var tasausRow = document.querySelector(".tasaus-row");
   var muutOsiotList = document.querySelector(".muut-osiot-list");
   var savedNote = document.querySelector(".draft-saved-note");
   var savedTime = document.querySelector(".saved-time");
@@ -527,6 +528,7 @@
     refreshFormRow(section.kind !== "yhteydenotto");
     refreshShapeRow(section.kind);
     refreshLayoutRows(section.kind);
+    refreshAlignRow(section.kind);
     // The style mark's SOURCE changes with the open section — `draft` when
     // the hero is open, hero.payload otherwise — so switching sections owes
     // it a refresh even though the stored value did not move. The two colour
@@ -841,6 +843,43 @@
     });
   });
 
+  /* ---- the section's text alignment (LLM-COP-129) ---- */
+
+  // text_align is the layout rows' kind of field (app/alignment.py,
+  // LLM-COP-128): a press writes the open section's own draft and saves at
+  // once. The mark mirrors resolve_text_align — a stored value that is one
+  // of the row's choices is that choice, anything else is "" (Oletus) — and
+  // the buttons are the vocabulary, so nothing here names a value. Both
+  // looks draw the choice, so the row is never disabled on Perus.
+  function refreshAlignRow(kind) {
+    if (!tasausRow) return;
+    if (kind !== undefined) tasausRow.hidden = !declares(kind, "text_align");
+    var options = tasausRow.querySelectorAll(".tasaus-option");
+    var stored = draft && draft.text_align;
+    var active = "";
+    options.forEach(function (option) {
+      if (option.dataset.align === stored) active = stored;
+    });
+    options.forEach(function (option) {
+      option.classList.toggle("active", option.dataset.align === active);
+    });
+  }
+
+  function setAlign(value) {
+    draft.text_align = value;
+    refreshAlignRow();
+    // Saved at once, setLayout's reason: a press is a whole decision.
+    return save();
+  }
+
+  if (tasausRow) {
+    tasausRow.querySelectorAll(".tasaus-option").forEach(function (option) {
+      option.addEventListener("click", function () {
+        setAlign(option.dataset.align);
+      });
+    });
+  }
+
   /* ---- ulkoasu: the site-wide style (LLM-COP-22) and the two colours
          (USR-COP-2) ---- */
 
@@ -1031,6 +1070,8 @@
       // refreshStyleOptions also re-marks the two layout rows, the seventh
       // writer of `draft`, whose setLayout marks optimistically too.
       refreshStyleOptions();
+      // And the alignment row, the eighth, whose setAlign does the same.
+      refreshAlignRow();
       refreshColorInputs();
       reloadPreview();
       savedNote.hidden = true;

@@ -361,6 +361,42 @@ body {
   cursor: not-allowed;
 }
 .asettelu-option.active:disabled { border-color: var(--muted); }
+/* The text alignment row (LLM-COP-129): the layout rows' box, as the
+   accepted align-row / align-chosen designs draw it — the title on its own
+   line, five equal buttons sharing the line below, the chosen one filled.
+   The fill is --ink with white text (13.1:1). Never disabled: both
+   looks draw the choice. Its own [hidden] companion for the layout rows'
+   reason. */
+.tasaus-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  margin-bottom: 1.2rem;
+}
+.tasaus-row[hidden] { display: none; }
+.tasaus-text { flex: 1 0 100%; font-size: 0.95rem; margin-bottom: 0.3rem; }
+.tasaus-option {
+  flex: 1 1 0;
+  min-width: 0;
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.4rem 0.2rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+.tasaus-option.active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+  font-weight: bold;
+}
 .kuva-icon {
   width: 2.4rem; height: 2.4rem;
   border: 2px dashed var(--line);
