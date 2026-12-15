@@ -3088,11 +3088,12 @@ LOOKS = {
 
 @pytest.mark.parametrize("look", ["v1", "v2"])
 def test_alignment_drawn_per_device(browser, live_app, look):
-    """The hero's choice as the browser computes it, at 1440 and at 390.
+    """The hero's choice as the browser draws it, at 1440 and at 390.
     Tasattu: the ingress justified on a PC and set left on a phone.
     Keskitetty: the text centred on a phone too (Kuvallinen's phone card is
     left under Oletus). Oikea: the built-in button row and a blocks hero's
     row both at the right edge, and a fact card's text still left.
+    Vasen and Oletus: a blocks hero's row at the left edge and centred.
 
     Planted defects this catches: the Oikea button-row rule missing the
     added row — its `.blocks .cta-row` / `.v2-block-cta-row` argument
@@ -3102,7 +3103,9 @@ def test_alignment_drawn_per_device(browser, live_app, look):
     a fact card inheriting
     the choice (its own `text-align: left` removed); the hero list's own
     `text-align: center` dropped (it inherits the choice); the Vasen margins rule
-    dropped (a blocks hero's rule line stays centred)."""
+    dropped (a blocks hero's rule line stays centred); the Vasen row rule's
+    `.blocks .cta-row` / `.v2-block-cta-row` argument dropped (a blocks
+    hero's row stays centred)."""
     ingress_pc, ingress_phone, text_box, row, blocks_row, fact = LOOKS[look]
     edit_published_payload(live_app, "hero", lambda p: p.update(style=look))
 
@@ -3114,11 +3117,19 @@ def test_alignment_drawn_per_device(browser, live_app, look):
         finally:
             context.close()
 
+    def row_at(value, selector, edge):
+        edit_published_payload(live_app, "hero", lambda p: p.update(text_align=value))
+        context, view = aligned_page(browser, live_app, 1440)
+        try:
+            assert_row_at_edge(view, selector, edge, (value, selector))
+        finally:
+            context.close()
+
     assert ask("", 390, text_box, "text-align") == ("center" if look == "v1" else "left")
     assert ask("justify", 1440, ingress_pc, "text-align") == "justify"
     assert ask("justify", 390, ingress_phone, "text-align") == "left"
     assert ask("center", 390, text_box, "text-align") == "center"
-    assert ask("right", 1440, row, "justify-content") == "flex-end"
+    row_at("right", row, "right")
     assert ask("right", 1440, fact, "text-align") == "left"
 
     edit_published_payload(
@@ -3131,8 +3142,9 @@ def test_alignment_drawn_per_device(browser, live_app, look):
         # text-align is its own, never the hero's inherited one.
         assert ask("right", 1440, ".hero .block-list", "text-align") == "center"
         assert ask("left", 1440, ".hero .block-list", "text-align") == "center"
-    assert ask("", 1440, blocks_row, "justify-content") == "center"
-    assert ask("right", 1440, blocks_row, "justify-content") == "flex-end"
+    row_at("", blocks_row, "center")
+    row_at("right", blocks_row, "right")
+    row_at("left", blocks_row, "left")
     if look == "v2":
         # A blocks hero's rule line is centred by its own margins; Vasen
         # takes it to the column's left edge.
@@ -3146,8 +3158,6 @@ def test_alignment_drawn_per_device(browser, live_app, look):
 
 
 EDGES = {"left": "left", "center": "center", "right": "right", "justify": "left"}
-ROW_EDGES = {"left": "flex-start", "center": "center", "right": "flex-end",
-             "justify": "flex-start"}
 PALVELUT_BLOCKS = [
     {"type": "field", "name": "section_label"},
     {"type": "heading", "text": "Mitä teen"},
@@ -3183,6 +3193,41 @@ def box(view, selector, pseudo=None):
                   innerRight: r.right - n('borderRightWidth') - n('paddingRight')};
         }"""
     )
+
+
+def items_box(view, selector):
+    """The span of SELECTOR's drawn children: the leftmost left and the
+    rightmost right of their border boxes, in px."""
+    return view.locator(selector).first.evaluate(
+        """(el) => {
+          const rs = [...el.children].map((c) => c.getBoundingClientRect())
+            .filter((r) => r.width > 0);
+          return {left: Math.min(...rs.map((r) => r.left)),
+                  right: Math.max(...rs.map((r) => r.right))};
+        }"""
+    )
+
+
+def parent_box(view, selector):
+    """box() of the element SELECTOR's first match sits in."""
+    return view.locator(selector).first.evaluate(
+        """(el) => {
+          const p = el.parentElement;
+          const r = p.getBoundingClientRect(), s = getComputedStyle(p);
+          const n = (v) => parseFloat(s[v]) || 0;
+          return {left: r.left, right: r.right,
+                  innerLeft: r.left + n('borderLeftWidth') + n('paddingLeft'),
+                  innerRight: r.right - n('borderRightWidth') - n('paddingRight')};
+        }"""
+    )
+
+
+def assert_row_at_edge(view, selector, edge, what):
+    """A row's items sit at EDGE of the box the row sits in. Measured, not
+    read off `justify-content`: Chrome 158 serialises the computed
+    flex-start / flex-end as flow-start / flow-end where Chrome 142 keeps
+    the keyword, so only the drawn place is the same question in both."""
+    assert_at_edge(items_box(view, selector), parent_box(view, selector), edge, what)
 
 
 def assert_at_edge(inner, outer, edge, what):
@@ -3228,7 +3273,7 @@ def test_alignment_moves_text_and_boxes(browser, live_app, look):
             assert_at_edge(box(view, hero_box), box(view, hero), edge, (value, hero_box))
             assert_at_edge(box(view, link), box(view, column), edge, (value, link))
             for selector in (row, LOOKS[look][3]):
-                assert computed(view.locator(selector).first, "justify-content") == ROW_EDGES[value], (value, selector)
+                assert_row_at_edge(view, selector, edge, (value, selector))
             if look == "v1":
                 # Below the hero the boxes the texts sit in go with them:
                 # the blocks column and the contact copy, each to its
@@ -3252,8 +3297,7 @@ def test_alignment_moves_text_and_boxes(browser, live_app, look):
                     assert abs(held["left"] - around["innerLeft"]) < 2, (value, kept, held)
                     assert abs(held["right"] - held["left"] - width) < 2, (value, kept, held)
             if look == "v2":
-                fact_row = view.locator("#tietoa .v2-fact-row").first
-                assert computed(fact_row, "justify-content") == ROW_EDGES[value], value
+                assert_row_at_edge(view, "#tietoa .v2-fact-row", edge, (value, "fact row"))
                 label = view.locator("#tietoa .v2-section-label")
                 after_left = float(computed(label, "margin-left", "::after")[:-2])
                 after_right = float(computed(label, "margin-right", "::after")[:-2])
@@ -3343,14 +3387,15 @@ def test_alignment_keeps_lists_in_a_prose_band(browser, live_app, width):
         try:
             boxes[value] = {s: box(view, s) for s in kept}
             boxes[value]["label"] = box(view, "#palvelut .v2-section-label")
-            boxes[value]["hours lines"] = computed(
-                view.locator("[data-kind=vastaanottoajat] .v2-hours-row"), "justify-content")
+            boxes[value]["hours lines"] = items_box(
+                view, "[data-kind=vastaanottoajat] .v2-hours-row")
         finally:
             context.close()
     for value in ("center", "right"):
         for selector in kept:
             for side in ("left", "right"):
                 assert abs(boxes[value][selector][side] - boxes[""][selector][side]) < 2, (value, selector, side)
-        assert boxes[value]["hours lines"] == boxes[""]["hours lines"], value
+        for side in ("left", "right"):
+            assert abs(boxes[value]["hours lines"][side] - boxes[""]["hours lines"][side]) < 2, (value, side)
         if width > 720:
             assert boxes[value]["label"]["right"] > boxes[""]["label"]["right"] + 100, value
