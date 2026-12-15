@@ -691,41 +691,104 @@
     return element.getAttribute("data-field") || element.getAttribute("data-element");
   }
 
+  // The columns a section's shown elements are drawn in, each read top
+  // to bottom. Columns are found in page (HTML) order: an element that
+  // starts above the one before it, and right of the column so far, begins
+  // a new one (V2's untouched contact card draws its text on the left and
+  // its button, phone and email on the right). Only then is each column put
+  // in the order it is drawn, by box top, side by side by left: V2's
+  // untouched hero draws its title above its kicker, and on a phone its
+  // facts above its intro (style-v2.css, `order`), so there page order is
+  // not what the owner sees. The one drawn order the line, the first list
+  // and the grip's menu all read.
+  function drawnColumns(list) {
+    var columns = [];
+    list.forEach(function (entry) {
+      var box = entry.element.getBoundingClientRect();
+      var column = columns[columns.length - 1];
+      var prior = column && column.boxes[column.boxes.length - 1];
+      if (!column || (box.top < prior.top - 4 && box.left >= column.right - 4)) {
+        column = { entries: [], boxes: [], left: Infinity, right: -Infinity };
+        columns.push(column);
+      }
+      column.entries.push(entry);
+      column.boxes.push(box);
+      column.left = Math.min(column.left, box.left);
+      column.right = Math.max(column.right, box.right);
+    });
+    columns.forEach(function (column) {
+      var items = column.entries.map(function (entry, at) {
+        return { entry: entry, box: column.boxes[at], at: at };
+      });
+      items.sort(function (a, b) {
+        if (Math.abs(a.box.top - b.box.top) > 4) return a.box.top - b.box.top;
+        return a.box.left - b.box.left || a.at - b.at;
+      });
+      column.entries = items.map(function (item) {
+        return item.entry;
+      });
+      column.boxes = items.map(function (item) {
+        return item.box;
+      });
+    });
+    return columns;
+  }
+
+  function drawnOrder(list) {
+    return drawnColumns(list).reduce(function (all, column) {
+      return all.concat(column.entries);
+    }, []);
+  }
+
   // The list an untouched section's first move writes is the order the
-  // page draws it in, not the kind's DEFAULT_ORDER: V2's built-in contact
-  // card draws the caveat and its button before phone and email
-  // (page_v2.html), and a move counted in DEFAULT_ORDER there moved
-  // something other than what the owner saw. Each drawn element takes, in
-  // page order, one of the slots the drawn elements hold in DEFAULT_ORDER;
-  // an element that draws nothing, and the pinned label, keep their own.
+  // page draws it in, not the kind's DEFAULT_ORDER nor the HTML order: V2's
+  // built-in contact card draws the caveat and its button before phone and
+  // email (page_v2.html), and V2's hero draws its title above its kicker
+  // (and, on a phone, its facts above its intro), so a move counted in
+  // either moved something other than what the owner saw. Each shown
+  // element takes, in drawn order, one of the slots the shown elements hold
+  // in DEFAULT_ORDER; an element that draws nothing (the other width's
+  // intro), and the pinned label, keep their own. Read again when a move
+  // starts, so the first move keeps the drawn order of the width it is made
+  // on (LLM-COP-140 Q1).
   var PAGE_ORDER = {};
-  Object.keys(DEFAULT_ORDER).forEach(function (kind) {
-    PAGE_ORDER[kind] = DEFAULT_ORDER[kind].slice();
-  });
-  sections.forEach(function (section) {
-    if (Array.isArray(section.payload.blocks)) return;
-    var defaults = DEFAULT_ORDER[section.kind] || [];
-    var drawn = builtInNodes(section.id).map(nameOf).filter(function (name) {
-      return name !== PINNED && defaults.indexOf(name) !== -1;
+  function readPageOrder() {
+    Object.keys(DEFAULT_ORDER).forEach(function (kind) {
+      PAGE_ORDER[kind] = DEFAULT_ORDER[kind].slice();
     });
-    var slots = drawn.map(function (name) {
-      return defaults.indexOf(name);
-    }).sort(function (a, b) {
-      return a - b;
+    sections.forEach(function (section) {
+      if (Array.isArray(section.payload.blocks)) return;
+      var defaults = DEFAULT_ORDER[section.kind] || [];
+      var nodes = builtInNodes(section.id).filter(function (element) {
+        var name = nameOf(element);
+        return name !== PINNED && defaults.indexOf(name) !== -1 && shown(element);
+      });
+      var drawn = drawnOrder(nodes.map(function (element) {
+        return { element: element };
+      })).map(function (item) {
+        return nameOf(item.element);
+      });
+      var slots = drawn.map(function (name) {
+        return defaults.indexOf(name);
+      }).sort(function (a, b) {
+        return a - b;
+      });
+      var order = defaults.slice();
+      slots.forEach(function (slot, at) {
+        order[slot] = drawn[at];
+      });
+      PAGE_ORDER[section.kind] = order;
     });
-    var order = defaults.slice();
-    slots.forEach(function (slot, at) {
-      order[slot] = drawn[at];
-    });
-    PAGE_ORDER[section.kind] = order;
-  });
+  }
+  readPageOrder();
 
   // The elements a section draws that can move, in page order, each with
   // its index in the section's list. A section with a list marks each drawn
   // block with data-block (app/templates/_blocks.html); an untouched one
   // draws its built-in body, whose elements are counted in PAGE_ORDER, the
-  // list its first move writes. The section label never moves, and an
-  // element that draws nothing is not here: it moves only in the side panel.
+  // list its first move writes, in drawn order. The section label never
+  // moves, and an element that draws nothing is not here: it moves only in
+  // the side panel.
   function entriesOf(sid) {
     if (!bandOf(sid)) return [];
     var kind = kinds[sid];
@@ -794,6 +857,16 @@
   /* -- the grips -- */
 
   var entries = [];
+
+  // When a move starts, the first list is read again at the width it is
+  // made on, and an untouched section's grips take their index from it.
+  function readDrawnOrder() {
+    readPageOrder();
+    entries.forEach(function (entry) {
+      if (Array.isArray(sectionById[entry.sid].payload.blocks)) return;
+      entry.index = (PAGE_ORDER[kinds[entry.sid]] || []).indexOf(entry.block.name);
+    });
+  }
 
   function placeGrip(entry) {
     var visible = shown(entry.element);
@@ -930,9 +1003,10 @@
   }
 
   function showMenu(entry) {
-    var own = entries.filter(function (other) {
+    readDrawnOrder();
+    var own = drawnOrder(entries.filter(function (other) {
       return other.sid === entry.sid && shown(other.element);
-    });
+    }));
     var at = own.indexOf(entry);
     var menu = el("div", "direct-grip-menu");
     menu.setAttribute("role", "menu");
@@ -1075,6 +1149,7 @@
     document.body.appendChild(drag.line);
     drag.marks = [];
     if (drag.entry) {
+      readDrawnOrder();
       drag.entry.element.classList.add("direct-drag-origin");
       if (crosses(drag.entry)) {
         // A section that draws no element still takes the block: it shows
@@ -1139,27 +1214,12 @@
 
   // The gap the point is over among a section's drawn elements, as the
   // index the element would go before (one past the last after the last),
-  // with the line drawn there. An element that starts above the one before
-  // it, and right of the column so far, begins a new column (V2's
-  // untouched contact card draws its text on the left and its button,
-  // phone and email on the right): the column is the one under the point,
-  // or the nearest across. Inside it, elements side by side (a button row)
-  // are a row, and inside a row the gap is read across.
+  // with the line drawn there. The elements are read in drawn order
+  // (drawnColumns): the column is the one under the point, or the nearest
+  // across. Inside it, elements side by side (a button row) are a row, and
+  // inside a row the gap is read across.
   function gapAt(drag, list, x, y) {
-    var columns = [];
-    list.forEach(function (entry) {
-      var box = entry.element.getBoundingClientRect();
-      var column = columns[columns.length - 1];
-      var prior = column && column.boxes[column.boxes.length - 1];
-      if (!column || (box.top < prior.top - 4 && box.left >= column.right - 4)) {
-        column = { entries: [], boxes: [], left: Infinity, right: -Infinity };
-        columns.push(column);
-      }
-      column.entries.push(entry);
-      column.boxes.push(box);
-      column.left = Math.min(column.left, box.left);
-      column.right = Math.max(column.right, box.right);
-    });
+    var columns = drawnColumns(list);
     var near = columns[0];
     var nearest = Infinity;
     columns.forEach(function (column) {
