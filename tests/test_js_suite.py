@@ -33,7 +33,7 @@ EXPECTED_MIN = {
     "autosave.test.js": 7,
     "editor-serialize.test.js": 8,
     "save-queue.test.js": 9,
-    "blocks-panel.test.js": 9,
+    "blocks-panel.test.js": 15,
 }
 
 _COUNT = re.compile(

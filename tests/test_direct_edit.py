@@ -239,7 +239,12 @@ def test_tietoa_band_heading_is_a_rendered_element_not_only_bootstrap_data(
     strip = element_text(direct_html, "div", cls="direct-section-names")
     assert strip is not None
     assert "Tietoa minusta" in strip
-    assert '<span data-kind="tietoa">Tietoa minusta</span>' in direct_html
+    # The name follows the section's handle (LLM-COP-127) inside its chip.
+    assert re.search(
+        r'<span data-kind="tietoa"><button type="button" '
+        r'class="direct-section-handle"[^>]*></button>Tietoa minusta</span>',
+        direct_html,
+    )
 
 
 def test_format_toolbar_strings_are_rendered_inside_the_toolbar(direct_html):
@@ -927,9 +932,16 @@ def test_hero_markup_is_byte_identical_on_the_public_page_and_in_direct_mode(
     # guarded <link> in <head> and the guarded chrome include after </main>
     # are outside the compared slice, so this genuinely constrains the
     # template rather than passing trivially.
+    #
+    # Since LLM-COP-127 direct mode alone adds one attribute here, the
+    # hero's built-in fact cards' data-element="facts" (the drag's hook on a
+    # list no data-field binds). It is taken out before the comparison and
+    # asserted present, so everything else still has to match byte for byte.
     public = direct_admin.get("/").get_data(as_text=True)
     direct = direct_admin.get(DIRECT_URL).get_data(as_text=True)
-    assert hero_section_markup(public) == hero_section_markup(direct)
+    hooked = hero_section_markup(direct)
+    assert ' data-element="facts"' in hooked
+    assert hero_section_markup(public) == hooked.replace(' data-element="facts"', "")
     assert 'data-field="title"' in hero_section_markup(public)
 
 
@@ -1101,8 +1113,12 @@ def test_bootstrap_carries_the_cap_the_counter_is_built_from(direct_html):
 
 def test_bootstrap_carries_the_draft_payloads_and_the_schema(direct_html):
     bootstrap = bootstrap_json(direct_html, "direct-bootstrap")
+    # order, elements and default_order arrived with the drag on the page
+    # (LLM-COP-127); test_direct_bootstrap_order_holds_hidden_sections
+    # reads them.
     assert set(bootstrap) == {
-        "sections", "fields", "field_labels", "section_names", "anchors"
+        "sections", "fields", "field_labels", "section_names", "anchors",
+        "order", "elements", "default_order",
     }
     hero = next(s for s in bootstrap["sections"] if s["kind"] == "hero")
     assert hero["payload"] == SEED_BY_KIND["hero"]
@@ -1267,3 +1283,156 @@ def test_direct_edit_hidden_absent_and_kept(direct_admin, app, style):
     assert stored["hidden"] == ["title"]
     assert stored["title"] == SEED_BY_KIND["hero"]["title"]
     assert stored["kicker"] == "Muokattu yläotsikko"
+
+
+# --- LLM-COP-127: the drag hooks, only in direct mode ------------------------
+
+# Every section as a block list holding its built-in elements and two added
+# blocks, so each kind draws through flow() in both looks.
+ADDED_BLOCKS = [
+    {"type": "phone", "text": "040 123 4567"},
+    {"type": "button", "text": "Ajat", "target": "url", "href": "https://example.fi/"},
+]
+
+_DATA_BLOCK = re.compile(r' data-block="\d+"')
+_DATA_ELEMENT = re.compile(r' data-element="[a-z]+"')
+
+
+def _main(html):
+    return html[html.index("<main") : html.index("</main>")]
+
+
+def _write_block_lists(admin, app, style):
+    from app.blocks import DEFAULT_ORDER
+
+    for kind in DEFAULT_ORDER:
+        row = stored_row(app, kind)
+        payload = json.loads(row["draft"])
+        payload["blocks"] = [
+            {"type": "field", "name": name} for name in DEFAULT_ORDER[kind]
+        ] + copy.deepcopy(ADDED_BLOCKS)
+        if kind == "hero":
+            payload["style"] = style
+        response = admin.put(
+            f"/api/sections/{row['id']}/draft", json=payload, headers=JSON_ACCEPT
+        )
+        assert response.status_code == 200, (kind, response.get_json())
+
+
+def _set_style(admin, app, style):
+    row = stored_row(app, "hero")
+    payload = json.loads(row["draft"])
+    payload["style"] = style
+    response = admin.put(
+        f"/api/sections/{row['id']}/draft", json=payload, headers=JSON_ACCEPT
+    )
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("rows", ["seeded", "blocks"])
+@pytest.mark.parametrize("style", ["v1", "v2"])
+def test_public_page_bytes_unchanged_by_drag_hooks(direct_admin, client, app, style, rows):
+    """LLM-COP-127 acceptance 1 (integration), both looks, seeded rows and
+    block-list rows: the hooks (data-block on each drawn block,
+    data-element on an untouched section's built-in lists, the section
+    handle) are on /muokkaa/sivu only. The direct page's <main>
+    with its data-block attributes taken out is byte for byte the draft
+    preview's, so a hook adds nothing but itself; the preview, and the
+    public page signed in and anonymous, carry neither hook. Byte identity
+    with the base commit's pages is a cmp in the run's report.
+
+    Plants: _blocks.html emitting data-block whatever `direct` says;
+    page_v2.html passing True instead of direct_edit; a built-in list's
+    data-element drawn whatever direct_edit says."""
+    if rows == "blocks":
+        _write_block_lists(direct_admin, app, style)
+    else:
+        _set_style(direct_admin, app, style)
+    assert direct_admin.post("/api/publish", headers=JSON_ACCEPT).status_code == 200
+
+    direct = direct_admin.get(DIRECT_URL).get_data(as_text=True)
+    preview = direct_admin.get("/muokkaa/esikatselu").get_data(as_text=True)
+    assert ("v2-header" in direct) == (style == "v2")
+    assert ("v2-header" in preview) == (style == "v2")
+
+    hooks = _DATA_BLOCK.findall(_main(direct))
+    lists = _DATA_ELEMENT.findall(_main(direct))
+    if rows == "blocks":
+        # Two added blocks per section, six sections: at least twelve hooks.
+        assert len(hooks) >= 12, hooks
+        assert lists == []
+    else:
+        # An untouched section draws its built-in body, which flow() never
+        # reaches: no index to carry. Its lists carry their name instead.
+        assert hooks == []
+        assert sorted(lists) == sorted(
+            f' data-element="{name}"' for name in ("facts", "facts", "services", "days")
+        ), lists
+    assert _DATA_ELEMENT.sub("", _DATA_BLOCK.sub("", _main(direct))) == _main(preview)
+    assert 'class="direct-section-handle"' in chrome_markup(direct)
+
+    for where, html in (
+        ("the preview", preview),
+        ("/ signed in", direct_admin.get("/").get_data(as_text=True)),
+        ("/ anonymous", client.get("/").get_data(as_text=True)),
+    ):
+        assert ("v2-header" in html) == (style == "v2"), where
+        assert "data-block" not in html, where
+        assert "data-element" not in html, where
+        assert "direct-section-handle" not in html, where
+        assert "blocks-panel.js" not in html, where
+        if rows == "blocks":
+            assert "block-phone" in html, f"{where} draws no added block"
+
+
+def test_each_drawn_block_carries_its_own_index(direct_admin, app):
+    """A data-block is the index of the block in the stored list, so a
+    block that draws nothing (here a heading with no text, index 1) leaves
+    a gap in the numbers rather than shifting the next one onto it."""
+    row = stored_row(app, "tietoa")
+    payload = json.loads(row["draft"])
+    payload["blocks"] = [
+        {"type": "field", "name": "section_label"},
+        {"type": "heading", "text": ""},
+        {"type": "field", "name": "nostolause"},
+        {"type": "phone", "text": "040 123 4567"},
+    ]
+    response = direct_admin.put(
+        f"/api/sections/{row['id']}/draft", json=payload, headers=JSON_ACCEPT
+    )
+    assert response.status_code == 200
+    direct = direct_admin.get(DIRECT_URL).get_data(as_text=True)
+    start = direct.index('data-kind="tietoa"')
+    band = direct[start : direct.index("</section>", start)]
+    assert re.findall(r'<(\w+) data-block="(\d+)"', band) == [("p", "2"), ("p", "3")]
+    assert 'data-block="2" class="about-lead" data-section=' in band
+
+
+def test_direct_bootstrap_order_holds_hidden_sections(direct_admin, app):
+    """LLM-COP-127 acceptance 2: PUT /api/sections/order takes every id or
+    none, and direct mode draws only the shown sections, so the bootstrap
+    carries the whole order: a hidden section's id is in `order` at its
+    position. The vocabulary the drag moves with is app/blocks.py's.
+    Plant: draft_sections(conn) without include_hidden for the order."""
+    from app.blocks import DEFAULT_ORDER, ELEMENTS
+
+    set_section_state(app, "palvelut", "hidden")
+    direct = direct_admin.get(DIRECT_URL).get_data(as_text=True)
+    bootstrap = bootstrap_json(direct, "direct-bootstrap")
+
+    conn = database.connect(app.config["DATABASE"])
+    try:
+        everything = [
+            row["id"]
+            for row in conn.execute("SELECT id FROM sections ORDER BY position")
+        ]
+        hidden = conn.execute(
+            "SELECT id FROM sections WHERE kind = 'palvelut'"
+        ).fetchone()["id"]
+    finally:
+        conn.close()
+    assert bootstrap["order"] == everything
+    assert hidden in bootstrap["order"]
+    assert hidden not in [section["id"] for section in bootstrap["sections"]]
+    assert bootstrap["default_order"] == {k: list(v) for k, v in DEFAULT_ORDER.items()}
+    assert bootstrap["elements"] == {k: list(v) for k, v in ELEMENTS.items()}

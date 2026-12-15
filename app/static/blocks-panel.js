@@ -1236,4 +1236,8 @@
   createBlocksPanel.newBlock = newBlock;
   createBlocksPanel.otherFields = otherFields;
   createBlocksPanel.addressUnset = addressUnset;
+  // The word each block type is shown by, for the drag on the page
+  // (direct-edit.js, LLM-COP-127), which names the block a refused move left
+  // in place.
+  createBlocksPanel.typeWords = TYPE_WORDS;
 })();

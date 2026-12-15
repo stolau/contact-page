@@ -103,19 +103,27 @@ reach
 {%- endif -%}
 {%- endmacro %}
 
-{% macro flow(p, sid, kind, skin, field, form_off, reach=False) -%}
+{# `direct` is true only on /muokkaa/sivu (the caller passes its
+   direct_edit, unbound and so false everywhere else): each drawn block's
+   outer element then carries data-block="<its index in p.blocks>", the
+   hook the drag on the page (LLM-COP-127, app/static/direct-edit.js)
+   finds a block by. It is written after the first tag name — every block
+   starts with a tag that has attributes — so the element keeps its own
+   attributes and their order (data-section then data-field). Off, the
+   output is what it was before the argument existed. #}
+{% macro flow(p, sid, kind, skin, field, form_off, reach=False, direct=False) -%}
 {%- set drawn = namespace(items=[]) -%}
 {%- for block in p.blocks -%}
   {%- set markup = _block(block, p, sid, kind, skin, field, form_off) -%}
-  {%- if markup|trim %}{% set drawn.items = drawn.items + [[_row(block, reach)|string, markup]] %}{% endif -%}
+  {%- if markup|trim %}{% set drawn.items = drawn.items + [[_row(block, reach)|string, markup, loop.index0]] %}{% endif -%}
 {%- endfor -%}
-{%- for row, markup in drawn.items -%}
+{%- for row, markup, index in drawn.items -%}
   {%- set before = loop.previtem[0] if not loop.first else '' -%}
   {%- set after = loop.nextitem[0] if not loop.last else '' -%}
   {%- if row and row != before -%}
     {%- if row == 'cta' %}<div class="cta-row {{ _c(skin, 'cta-row') }}">{% else %}<div class="{{ _c(skin, 'reach') }}">{% endif -%}
   {%- endif -%}
-  {{ markup }}
+  {%- if direct %}{{ markup|replace(' ', (' data-block="' ~ index ~ '" ')|safe, 1) }}{% else %}{{ markup }}{% endif -%}
   {%- if row and row != after %}</div>{% endif -%}
 {%- endfor -%}
 {%- endmacro %}

@@ -274,3 +274,20 @@ test("a move into an untouched section materializes it from DEFAULT_ORDER plus t
   assert.strictEqual(putIn("palvelut", other, { type: "field", name: "facts" }, LABELLED), null);
   assert.strictEqual(other.blocks, null);
 });
+
+test("the type words are handed to the page's drag, one per block type (LLM-COP-127)", () => {
+  // direct-edit.js names the block a refused move left in place by this
+  // word ("Siirto epäonnistui: Puhelin jäi paikalleen"), from the panel's
+  // own map rather than a second copy of it.
+  const { typeWords } = panel();
+  assert.deepStrictEqual(plain(typeWords), {
+    heading: "Otsikko",
+    text: "Teksti",
+    button: "Painike",
+    link: "Linkki",
+    picture: "Kuva",
+    list: "Lista",
+    phone: "Puhelin",
+    email: "Sähköposti"
+  });
+});
