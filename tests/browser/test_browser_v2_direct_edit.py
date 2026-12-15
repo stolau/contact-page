@@ -1064,16 +1064,22 @@ def test_untouched_hero_stays_one_column_on_v2(v2_page, expect, live_app):
     """LLM-COP-127 review 3: V2's hero card is centred and its elements are
     reordered by CSS `order`, so one of them can start above the one before
     it in HTML without sitting in another column. The gap must still be read
-    in one column: the title held over the top of the hero's Ota yhteyttä
-    draws the line there, within a few pixels of the point.
+    in one column: at 1280 the title is drawn above the kicker that comes
+    before it in HTML, and the credentials held over the top of the hero's
+    Ota yhteyttä (a point inside the kicker's width) draw the line there,
+    within a few pixels of the point.
     Plant: a new column for every element that starts above the one before
     it, whatever its left edge."""
     hero = drawn_band(v2_page, "hero")
     contact = hero.locator('[data-field="contact_label"]')
     contact.evaluate("node => node.scrollIntoView({block: 'center'})")
-    grip = grip_of(v2_page, hero.locator('[data-field="title"]'))
+    title = hero.locator('[data-field="title"]').bounding_box()
+    kicker = hero.locator('[data-field="kicker"]').bounding_box()
+    assert title["y"] < kicker["y"], (title, kicker)
+    grip = grip_of(v2_page, hero.locator('[data-field="credentials"]'))
     box = contact.bounding_box()
     point = (box["x"] + 8, box["y"] + 3)
+    assert kicker["x"] <= point[0] <= kicker["x"] + kicker["width"]
     press_and_move(v2_page, grip, *point)
     line = v2_page.locator(".direct-insert-line")
     expect(line).to_be_visible()
