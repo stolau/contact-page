@@ -1087,3 +1087,171 @@ def test_untouched_hero_stays_one_column_on_v2(v2_page, expect, live_app):
     assert abs(drawn["y"] - box["y"]) < 8, (drawn, box)
     v2_page.keyboard.press("Escape")
     v2_page.mouse.up()
+
+
+# --- LLM-COP-140: an untouched V2 hero moves in the order it is drawn ------
+#
+# style-v2.css draws the untouched hero's title above its kicker, and on a
+# phone its facts above its intro, with CSS `order`; HTML keeps the kicker
+# and the intro first. Every order below is read off the boxes, never off
+# HTML.
+
+DESK = {"width": 1280, "height": 900}
+PHONE = {"width": 390, "height": 844}
+HERO_AT_1280 = [
+    "title", "kicker", "subtitle", "ingress", "facts",
+    "contact_label", "services_label", "credentials",
+]
+HERO_AT_390 = [
+    "kicker", "title", "subtitle", "facts", "ingress_mobile",
+    "contact_label", "services_label", "credentials",
+]
+
+
+def hero_drawn(page):
+    """The hero's shown movable elements by name, in the order the page
+    draws them: by box top, side by side by left. An edited hero draws its
+    facts without data-element, so they are read off their own class."""
+    return drawn_band(page, "hero").locator(
+        "[data-field]:not([data-field='section_label']), [data-element], .v2-fact-cards"
+    ).evaluate_all(
+        """nodes => {
+            const seen = new Set();
+            return nodes
+                .filter(n => n.getClientRects().length > 0)
+                .map(n => ({name: n.dataset.field || n.dataset.element || 'facts',
+                            box: n.getBoundingClientRect()}))
+                .filter(item => !seen.has(item.name) && seen.add(item.name))
+                .sort((a, b) => Math.abs(a.box.top - b.box.top) > 4
+                    ? a.box.top - b.box.top : a.box.left - b.box.left)
+                .map(item => item.name);
+        }"""
+    )
+
+
+def drag_credentials(page, expect, over):
+    """Drag the hero's credentials to the top part of `over` (title or
+    facts), check the line is drawn at that element's top edge, and drop.
+    The page is scrolled first so both ends of the drag are in sight and
+    clear of the bars, where a held pointer scrolls the page."""
+    hero = drawn_band(page, "hero")
+    target = hero.locator(f'[data-field="{over}"], [data-element="{over}"]').first
+    top = page.locator(".direct-topbar").bounding_box()
+    page.evaluate("y => window.scrollBy(0, y)", target.bounding_box()["y"] - top["y"] - top["height"] - 70)
+    credentials = hero.locator('[data-field="credentials"]')
+    bottom = page.locator(".direct-publishbar").bounding_box()["y"]
+    assert credentials.bounding_box()["y"] < bottom - 80, credentials.bounding_box()
+    credentials.hover()
+    grip = page.locator(".direct-grip.direct-grip-shown")
+    grip.wait_for(state="visible")
+    box = target.bounding_box()
+    point = (box["x"] + box["width"] / 2, box["y"] + min(6, box["height"] / 4))
+    press_and_move(page, grip, *point)
+    line = page.locator(".direct-insert-line")
+    expect(line).to_be_visible()
+    drawn = line.bounding_box()
+    edge = target.bounding_box()["y"]
+    assert abs(drawn["y"] - edge) < 8, (drawn, edge)
+    with page.expect_navigation():
+        page.mouse.up()
+
+
+@pytest.mark.parametrize("case", ["1280-over-title", "390-below-subtitle", "1280-then-390"])
+def test_untouched_hero_gap_follows_the_drawn_order_on_v2(v2_page, expect, live_app, case):
+    """LLM-COP-140: in an untouched V2 hero the drag's line sits where the
+    point is, and the drop lands there. At 1280 the credentials dragged over
+    the top of the title go above the title, the kicker staying under it;
+    at 390 dragged just below the subtitle they go above the facts, the
+    intro staying under the facts; opened at 1280 and narrowed to 390, the
+    same as at 390.
+    Plant: each column of the drawn-order helper left in HTML order (the
+    line ~94 px off at the kicker, ~200 px at the intro)."""
+    v2_page.set_viewport_size(PHONE if case.startswith("390") else DESK)
+    reopen(v2_page, live_app)
+    if case == "1280-over-title":
+        assert hero_drawn(v2_page) == HERO_AT_1280
+        drag_credentials(v2_page, expect, "title")
+        assert hero_drawn(v2_page) == [
+            "credentials", "title", "kicker", "subtitle", "ingress", "facts",
+            "contact_label", "services_label",
+        ]
+        return
+    if case == "1280-then-390":
+        v2_page.set_viewport_size(PHONE)
+    assert hero_drawn(v2_page) == HERO_AT_390
+    drag_credentials(v2_page, expect, "facts")
+    assert hero_drawn(v2_page) == [
+        "kicker", "title", "subtitle", "credentials", "facts", "ingress_mobile",
+        "contact_label", "services_label",
+    ]
+
+
+@pytest.mark.parametrize(
+    "size, moved, expected",
+    [
+        pytest.param(DESK, "kicker", [
+            "kicker", "title", "subtitle", "ingress", "facts",
+            "contact_label", "services_label", "credentials",
+        ], id="1280-kicker-up"),
+        pytest.param(DESK, "credentials", [
+            "title", "kicker", "subtitle", "ingress", "facts",
+            "contact_label", "credentials", "services_label",
+        ], id="1280-credentials-up"),
+        pytest.param(PHONE, "ingress_mobile", [
+            "kicker", "title", "subtitle", "ingress_mobile", "facts",
+            "contact_label", "services_label", "credentials",
+        ], id="390-intro-up"),
+    ],
+)
+def test_untouched_hero_menu_steps_in_drawn_order_on_v2(
+    v2_page, expect, live_app, size, moved, expected
+):
+    """LLM-COP-140: the grip menu's Ylös steps over the element drawn
+    above, and every element not moved keeps its drawn place. At 1280 Ylös
+    on Yläotsikko (drawn under the title) is on and puts it above the
+    title; Ylös on the credentials puts them above Palvelut; at 390 Ylös on
+    the phone intro puts it above the facts.
+    Plants: the menu's elements taken in HTML order; the first list built
+    in HTML order."""
+    v2_page.set_viewport_size(size)
+    reopen(v2_page, live_app)
+    assert hero_drawn(v2_page) == (HERO_AT_390 if size == PHONE else HERO_AT_1280)
+    hero = drawn_band(v2_page, "hero")
+    grip = grip_of(v2_page, hero.locator(f'[data-field="{moved}"]'))
+    grip.focus()
+    v2_page.keyboard.press("Enter")
+    up = v2_page.locator(".direct-grip-menu-item", has_text="Ylös")
+    expect(up).to_be_enabled()
+    with v2_page.expect_navigation():
+        up.click()
+    assert hero_drawn(v2_page) == expected
+
+
+@pytest.mark.parametrize("case", ["move-390-view-1280", "move-1280-view-390"])
+def test_untouched_hero_first_move_keeps_the_moving_screens_order_on_v2(
+    v2_page, expect, live_app, case
+):
+    """LLM-COP-140 Q1: the first move keeps the drawn order of the screen
+    it is made on, whatever width the page was opened at. Opened at 1280,
+    narrowed to 390 and moved there, the page at 1280 then draws the
+    phone's kicker above the title; opened at 390, widened and moved at
+    1280, the page at 390 draws the computer's title above the kicker and
+    intro above the facts.
+    Plant: the first list read once, at the width the page was opened at."""
+    first, moving = (DESK, PHONE) if case == "move-390-view-1280" else (PHONE, DESK)
+    v2_page.set_viewport_size(first)
+    reopen(v2_page, live_app)
+    v2_page.set_viewport_size(moving)
+    drag_credentials(v2_page, expect, "facts" if moving == PHONE else "title")
+    v2_page.set_viewport_size(first)
+    reopen(v2_page, live_app)
+    if case == "move-390-view-1280":
+        assert hero_drawn(v2_page) == [
+            "kicker", "title", "subtitle", "ingress", "credentials", "facts",
+            "contact_label", "services_label",
+        ]
+    else:
+        assert hero_drawn(v2_page) == [
+            "credentials", "title", "kicker", "subtitle", "ingress_mobile", "facts",
+            "contact_label", "services_label",
+        ]
