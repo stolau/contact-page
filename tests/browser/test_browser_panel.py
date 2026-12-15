@@ -3153,7 +3153,12 @@ PALVELUT_BLOCKS = [
     {"type": "heading", "text": "Mitä teen"},
     {"type": "text", "text": "<p>Puheen ja kielen arviointi.</p>"},
     {"type": "link", "text": "Hinnasto", "href": "https://example.fi/"},
-] + BUTTON_BLOCKS + [{"type": "picture", "image": "d" * 64, "alt": "Kuva"}]
+] + BUTTON_BLOCKS + [
+    {"type": "picture", "image": "d" * 64, "alt": "Kuva"},
+    {"type": "field", "name": "services"},
+    {"type": "list", "items": ["Lapset", "Aikuiset"]},
+]
+CONTACT_BLOCKS = [{"type": "field", "name": n} for n in ("section_label", "body", "caveat")]
 HOURS_BLOCKS = [{"type": "field", "name": n} for n in ("section_label", "days", "booking_note")]
 # Per look: (the hero's heading, the hero box that follows the edge, the box
 # it sits in; the added heading, link, button row and the link's column).
@@ -3205,7 +3210,9 @@ def test_alignment_moves_text_and_boxes(browser, live_app, look):
     rule dropped; the label rule's Oikea margin dropped; the prose band's
     span dropped; on Perus the blocks column's text left out of the Oikea
     rule, or .contact-copy left out of the margins rule, or the hours and
-    pictures moved with the text (the column moved as one box, round 2); on Kuvallinen the fact row left
+    pictures moved with the text (the column moved as one box); the lists
+    moved with the text (`ul` dropped from the kept children); the edited
+    contact card left out of the margins rules; on Kuvallinen the fact row left
     out of the Keskitetty row rule."""
     heading, hero_box, hero, added_heading, link, row, column = MOVES[look]
     edit_published_payload(live_app, "hero", lambda p: p.update(style=look))
@@ -3238,6 +3245,8 @@ def test_alignment_moves_text_and_boxes(browser, live_app, look):
                 for kept, outer, width in (
                     ("[data-kind=vastaanottoajat] .hours", "[data-kind=vastaanottoajat]", 480),
                     ("#palvelut .block-picture", "#palvelut", 704),
+                    ("#palvelut .service-cards", "#palvelut", 704),
+                    ("#palvelut .block-list", "#palvelut", 704),
                 ):
                     held, around = box(view, kept), box(view, outer)
                     assert abs(held["left"] - around["innerLeft"]) < 2, (value, kept, held)
@@ -3259,6 +3268,18 @@ def test_alignment_moves_text_and_boxes(browser, live_app, look):
                 assert spans == (value in ("center", "right")), value
         finally:
             context.close()
+    if look == "v1":
+        # An edited contact section's dark card is a box the texts sit in,
+        # and it goes to the edge as one box.
+        edit_published_payload(live_app, "yhteydenotto", lambda p: p.update(blocks=CONTACT_BLOCKS))
+        for value, edge in EDGES.items():
+            edit_published_payload(live_app, "yhteydenotto", lambda p, v=value: p.update(text_align=v))
+            context, view = aligned_page(browser, live_app, 1440)
+            try:
+                assert_at_edge(box(view, "#yhteydenotto .block-card"), box(view, "#yhteydenotto"),
+                               edge, (value, "block-card"))
+            finally:
+                context.close()
 
 
 def test_alignment_keeps_the_phone_card_stretched(browser, live_app):
