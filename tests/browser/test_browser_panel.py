@@ -3243,3 +3243,23 @@ def test_alignment_keeps_the_phone_card_stretched(browser, live_app):
             assert abs(button["right"] - inner["innerRight"]) < 2, value
         finally:
             context.close()
+
+
+def test_peruuta_puts_the_alignment_mark_back(page, expect, live_app):
+    """setAlign marks optimistically, so Peruuta owes the row the refresh
+    it pays the layout rows: a press whose write never lands, then Peruuta,
+    and the mark is back on Oletus, what the store holds. The abort is the
+    notice test's, for its reason. Planted defect this catches: no
+    refreshAlignRow() in the Peruuta handler."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    page.route("**/api/sections/*/draft", lambda route: route.abort())
+    with page.expect_event("requestfailed"):
+        align_option(page, "right").click()
+    expect(align_option(page, "right")).to_have_class(re.compile(r"\bactive\b"))
+    assert hero_draft(live_app)["text_align"] == ""
+    page.unroute("**/api/sections/*/draft")
+    page.click(".peruuta-button")
+    expect(page.locator(".peruuta-note")).to_be_visible()
+    expect(align_option(page, "")).to_have_class(re.compile(r"\bactive\b"))
+    expect(page.locator(".tasaus-row .tasaus-option.active")).to_have_count(1)
