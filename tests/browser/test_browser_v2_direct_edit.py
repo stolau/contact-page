@@ -1110,15 +1110,16 @@ HERO_AT_390 = [
 
 def hero_drawn(page):
     """The hero's shown movable elements by name, in the order the page
-    draws them: by box top, side by side by left."""
+    draws them: by box top, side by side by left. An edited hero draws its
+    facts without data-element, so they are read off their own class."""
     return drawn_band(page, "hero").locator(
-        "[data-field]:not([data-field='section_label']), [data-element]"
+        "[data-field]:not([data-field='section_label']), [data-element], .v2-fact-cards"
     ).evaluate_all(
         """nodes => {
             const seen = new Set();
             return nodes
                 .filter(n => n.getClientRects().length > 0)
-                .map(n => ({name: n.dataset.field || n.dataset.element,
+                .map(n => ({name: n.dataset.field || n.dataset.element || 'facts',
                             box: n.getBoundingClientRect()}))
                 .filter(item => !seen.has(item.name) && seen.add(item.name))
                 .sort((a, b) => Math.abs(a.box.top - b.box.top) > 4
@@ -1130,10 +1131,19 @@ def hero_drawn(page):
 
 def drag_credentials(page, expect, over):
     """Drag the hero's credentials to the top part of `over` (title or
-    facts), check the line is drawn at that element's top edge, and drop."""
+    facts), check the line is drawn at that element's top edge, and drop.
+    The page is scrolled first so both ends of the drag are in sight and
+    clear of the bars, where a held pointer scrolls the page."""
     hero = drawn_band(page, "hero")
-    grip = grip_of(page, hero.locator('[data-field="credentials"]'))
     target = hero.locator(f'[data-field="{over}"], [data-element="{over}"]').first
+    top = page.locator(".direct-topbar").bounding_box()
+    page.evaluate("y => window.scrollBy(0, y)", target.bounding_box()["y"] - top["y"] - top["height"] - 70)
+    credentials = hero.locator('[data-field="credentials"]')
+    bottom = page.locator(".direct-publishbar").bounding_box()["y"]
+    assert credentials.bounding_box()["y"] < bottom - 80, credentials.bounding_box()
+    credentials.hover()
+    grip = page.locator(".direct-grip.direct-grip-shown")
+    grip.wait_for(state="visible")
     box = target.bounding_box()
     point = (box["x"] + box["width"] / 2, box["y"] + min(6, box["height"] / 4))
     press_and_move(page, grip, *point)
@@ -1177,24 +1187,24 @@ def test_untouched_hero_gap_follows_the_drawn_order_on_v2(v2_page, expect, live_
 
 
 @pytest.mark.parametrize(
-    "case, size, moved, expected",
+    "size, moved, expected",
     [
-        ("1280-kicker-up", DESK, "kicker", [
+        pytest.param(DESK, "kicker", [
             "kicker", "title", "subtitle", "ingress", "facts",
             "contact_label", "services_label", "credentials",
-        ]),
-        ("1280-credentials-up", DESK, "credentials", [
+        ], id="1280-kicker-up"),
+        pytest.param(DESK, "credentials", [
             "title", "kicker", "subtitle", "ingress", "facts",
             "contact_label", "credentials", "services_label",
-        ]),
-        ("390-intro-up", PHONE, "ingress_mobile", [
+        ], id="1280-credentials-up"),
+        pytest.param(PHONE, "ingress_mobile", [
             "kicker", "title", "subtitle", "ingress_mobile", "facts",
             "contact_label", "services_label", "credentials",
-        ]),
+        ], id="390-intro-up"),
     ],
 )
 def test_untouched_hero_menu_steps_in_drawn_order_on_v2(
-    v2_page, expect, live_app, case, size, moved, expected
+    v2_page, expect, live_app, size, moved, expected
 ):
     """LLM-COP-140: the grip menu's Ylös steps over the element drawn
     above, and every element not moved keeps its drawn place. At 1280 Ylös
