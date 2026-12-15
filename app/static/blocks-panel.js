@@ -1034,28 +1034,77 @@
       return place;
     }
 
+    // A rich-text caret as a count of the units the field's saved text is
+    // made of (editor.js serialize): each character, each <br>, and the line
+    // break a <div> or <p> stands for when it opens after anything at its
+    // level. The redraw sets the field from that saved text, so counting the
+    // same units on both sides puts the caret back on the same line.
     function textOffset(root, node, offset) {
-      var range = document.createRange();
-      range.selectNodeContents(root);
-      range.setEnd(node, offset);
-      return range.toString().length;
+      var count = 0;
+      function walk(parent) {
+        var produced = false;
+        for (var i = 0; i <= parent.childNodes.length; i++) {
+          if (parent === node && i === offset) return true;
+          if (i === parent.childNodes.length) break;
+          var child = parent.childNodes[i];
+          var before = count;
+          if (child.nodeType === 3) {
+            if (child === node) {
+              count += offset;
+              return true;
+            }
+            count += child.data.length;
+          } else if (child.nodeType === 1) {
+            var tag = child.tagName;
+            if (tag === "BR") {
+              count += 1;
+            } else {
+              if ((tag === "DIV" || tag === "P") && produced) count += 1;
+              if (walk(child)) return true;
+            }
+          }
+          produced = produced || count > before;
+        }
+        return false;
+      }
+      walk(root);
+      return count;
     }
 
-    // The text node and offset `chars` characters into `root`: the inverse
-    // of textOffset, counting the same text nodes.
+    // The point `chars` units into the redrawn field: the inverse of
+    // textOffset over text and <br>, which is all the saved text holds. A
+    // count that ends on a <br> is the point just after it, the start of
+    // the next line.
     function pointAt(root, chars) {
-      var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      var node = walker.nextNode();
-      var last = null;
-      while (node) {
-        if (chars <= node.data.length) return { node: node, offset: chars };
-        chars -= node.data.length;
-        last = node;
-        node = walker.nextNode();
+      var last = { node: root, offset: 0 };
+      var found = null;
+      function walk(parent) {
+        for (var i = 0; i < parent.childNodes.length; i++) {
+          var child = parent.childNodes[i];
+          if (child.nodeType === 3) {
+            if (chars <= child.data.length) {
+              found = { node: child, offset: chars };
+              return true;
+            }
+            chars -= child.data.length;
+            last = { node: child, offset: child.data.length };
+          } else if (child.nodeType === 1) {
+            if (child.tagName === "BR") {
+              if (chars === 0) {
+                found = { node: parent, offset: i };
+                return true;
+              }
+              chars -= 1;
+              last = { node: parent, offset: i + 1 };
+            } else if (walk(child)) {
+              return true;
+            }
+          }
+        }
+        return false;
       }
-      return last
-        ? { node: last, offset: last.data.length }
-        : { node: root, offset: root.childNodes.length };
+      walk(root);
+      return found || last;
     }
 
     function restoreFocus(place) {

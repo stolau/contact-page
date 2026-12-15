@@ -2837,6 +2837,61 @@ def test_successful_move_keeps_the_caret_in_a_rich_text_field(page, expect, live
     assert block_row(page, "text").locator(".rich-editor").inner_text().strip() == "Hello worldXYZ"
 
 
+def rich_text_row(page, expect, live_app, keys):
+    """A Teksti block under an added Linkki, its field typed by `keys` and
+    saved; answers the field."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    add_after(page, "link", "Teksti")
+    editor = block_row(page, "text").locator(".rich-editor")
+    editor.click()
+    keys()
+    autosave_now(page)
+    return editor
+
+
+def test_move_keeps_a_rich_text_caret_at_the_start_of_a_line(page, expect, live_app):
+    """LLM-COP-120 review 5 (r5_d): a caret at the start of the second line
+    of a rich-text field stays there across the move's redraw. Plant: a
+    line break counted as no character (the caret lands at the end of the
+    line above)."""
+    def keys():
+        page.keyboard.type("ab")
+        page.keyboard.press("Enter")
+        page.keyboard.type("cd")
+
+    editor = rich_text_row(page, expect, live_app, keys)
+    held = hold_move(page)
+    editor.click()
+    page.keyboard.press("Control+End")
+    page.keyboard.press("Home")
+    with page.expect_response("**/api/sections/drafts"):
+        held[0].continue_()
+    expect(block_row(page, "link")).to_have_count(0)
+    page.keyboard.type("X")
+    assert block_row(page, "text").locator(".rich-editor").inner_text().split() == ["ab", "Xcd"]
+
+
+def test_move_keeps_a_rich_text_caret_on_an_empty_new_line(page, expect, live_app):
+    """LLM-COP-120 review 5 (r5_e): a caret on the empty line Enter just
+    opened stays there across the move's redraw. Plant: a line break
+    counted as no character."""
+    def keys():
+        page.keyboard.type("ab")
+
+    editor = rich_text_row(page, expect, live_app, keys)
+    held = hold_move(page)
+    editor.click()
+    page.keyboard.press("End")
+    page.keyboard.press("Enter")
+    with page.expect_response("**/api/sections/drafts"):
+        held[0].continue_()
+    expect(block_row(page, "link")).to_have_count(0)
+    page.keyboard.type("X")
+    assert block_row(page, "text").locator(".rich-editor").inner_text().split() == ["ab", "X"]
+
+
 def test_picture_block_upload_stores_its_reference(page, expect, live_app):
     """LLM-COP-116 (covers LLM-COP-107): a picture block's upload writes the
     stored reference onto that block — `block.image = result.ref;` then
