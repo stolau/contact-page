@@ -657,6 +657,8 @@ def test_grip_menu_by_keyboard(page, expect, live_app):
     grip = tietoa.locator('.direct-grip[aria-label="Siirrä: Puhelin"]')
     grip.focus()
     page.keyboard.press("Enter")
+    # The focus is in the menu now; the grip stays shown beside it.
+    assert computed(grip, "opacity") == "1"
     others = [SECTION_NAMES[k] for k in visible_kinds(page) if k != "tietoa"]
     assert menu_words(page) == ["Ylös", "Alas", "Siirrä osioon"] + others
     for _ in range(10):
