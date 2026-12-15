@@ -503,9 +503,10 @@ main section { padding: 3.5rem 3rem; max-width: 1100px; margin: 0 auto; }
    In the section the headings and paragraphs take the edge, built-in and
    added alike; the button rows and the boxes the texts sit in go to the
    same edge — the hero's portrait, ingress, fact grid, link and phone and
-   email row, and below the hero the blocks column, the Tietoa columns, the
-   contact copy, the booking note and the address. Tasattu justifies the paragraphs and is Vasen for everything
-   else; on a phone it is Vasen outright (the 720px block below). What
+   email row, and below the hero the Tietoa columns, the contact copy, the
+   booking note, the address, the contact card, and the text in a blocks
+   column (the last rules below). Tasattu justifies the paragraphs and is
+   Vasen for everything else; on a phone it is Vasen outright (the 720px block below). What
    keeps its look under every choice does so by its own rule: the text in
    a fact card, a list, the service cards, the opening hours and the
    contact form. */
@@ -514,12 +515,22 @@ section.align-justify { text-align: left; }
 section.align-center { text-align: center; }
 section.align-right { text-align: right; }
 .align-justify :is(p, .about-body, .block-text) { text-align: justify; hyphens: auto; }
-section:is(.align-left, .align-justify) :is(.portrait, .intro, .fact-cards, .block-link, .blocks, .about-columns, .contact-copy, .booking-note, .address) { margin-left: 0; margin-right: auto; }
-section.align-center :is(.portrait, .intro, .fact-cards, .block-link, .blocks, .about-columns, .contact-copy, .booking-note, .address) { margin-left: auto; margin-right: auto; }
-section.align-right :is(.portrait, .intro, .fact-cards, .block-link, .blocks, .about-columns, .contact-copy, .booking-note, .address) { margin-left: auto; margin-right: 0; }
+section:is(.align-left, .align-justify) :is(.portrait, .intro, .fact-cards, .block-link, .block-card, .about-columns:not(.blocks), .contact-copy, .booking-note, .address) { margin-left: 0; margin-right: auto; }
+section.align-center :is(.portrait, .intro, .fact-cards, .block-link, .block-card, .about-columns:not(.blocks), .contact-copy, .booking-note, .address) { margin-left: auto; margin-right: auto; }
+section.align-right :is(.portrait, .intro, .fact-cards, .block-link, .block-card, .about-columns:not(.blocks), .contact-copy, .booking-note, .address) { margin-left: auto; margin-right: 0; }
 section:is(.align-left, .align-justify) :is(.cta-row, .blocks .cta-row, .block-reach) { justify-content: flex-start; }
 section.align-center :is(.cta-row, .blocks .cta-row, .block-reach) { justify-content: center; }
 section.align-right :is(.cta-row, .blocks .cta-row, .block-reach) { justify-content: flex-end; }
+/* A blocks column below the hero, centred or set right, spans the section
+   and its children keep the column's 44rem (their own max-width where they
+   have a narrower one: :where adds no specificity). The text children go
+   to the edge; the opening hours, lists and pictures stay at the column's
+   left, where Oletus draws them. The contact card moves as one box with
+   everything in it (the margin rules above). */
+section:is(.align-center, .align-right):not(.hero) .blocks:not(.block-card) { max-width: none; }
+:where(section:is(.align-center, .align-right):not(.hero) .blocks:not(.block-card)) > * { max-width: 44rem; }
+section.align-center:not(.hero) .blocks:not(.block-card) > :not(.hours, ul, img) { margin-left: auto; margin-right: auto; }
+section.align-right:not(.hero) .blocks:not(.block-card) > :not(.hours, ul, img) { margin-left: auto; margin-right: 0; }
 
 /* Phone rendering */
 @media (max-width: 720px) {

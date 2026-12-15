@@ -3100,7 +3100,8 @@ def test_alignment_drawn_per_device(browser, live_app, look):
     argument, not the `section` prefix, is what lifts the rule to 0,3,1;
     the rule written without the prefix alone still wins, in both looks);
     a fact card inheriting
-    the choice (its own `text-align: left` removed); the Vasen margins rule
+    the choice (its own `text-align: left` removed); the hero list's own
+    `text-align: center` dropped (it inherits the choice); the Vasen margins rule
     dropped (a blocks hero's rule line stays centred)."""
     ingress_pc, ingress_phone, text_box, row, blocks_row, fact = LOOKS[look]
     edit_published_payload(live_app, "hero", lambda p: p.update(style=look))
@@ -3122,8 +3123,14 @@ def test_alignment_drawn_per_device(browser, live_app, look):
 
     edit_published_payload(
         live_app, "hero",
-        lambda p: p.update(blocks=[{"type": "field", "name": "title"}] + BUTTON_BLOCKS),
+        lambda p: p.update(blocks=[{"type": "field", "name": "title"}] + BUTTON_BLOCKS
+                           + [{"type": "list", "items": ["Lapset", "Aikuiset"]}]),
     )
+    if look == "v1":
+        # The hero's list keeps its own centring under every choice: its
+        # text-align is its own, never the hero's inherited one.
+        assert ask("right", 1440, ".hero .block-list", "text-align") == "center"
+        assert ask("left", 1440, ".hero .block-list", "text-align") == "center"
     assert ask("", 1440, blocks_row, "justify-content") == "center"
     assert ask("right", 1440, blocks_row, "justify-content") == "flex-end"
     if look == "v2":
@@ -3146,7 +3153,8 @@ PALVELUT_BLOCKS = [
     {"type": "heading", "text": "Mitä teen"},
     {"type": "text", "text": "<p>Puheen ja kielen arviointi.</p>"},
     {"type": "link", "text": "Hinnasto", "href": "https://example.fi/"},
-] + BUTTON_BLOCKS
+] + BUTTON_BLOCKS + [{"type": "picture", "image": "d" * 64, "alt": "Kuva"}]
+HOURS_BLOCKS = [{"type": "field", "name": n} for n in ("section_label", "days", "booking_note")]
 # Per look: (the hero's heading, the hero box that follows the edge, the box
 # it sits in; the added heading, link, button row and the link's column).
 MOVES = {
@@ -3195,14 +3203,16 @@ def test_alignment_moves_text_and_boxes(browser, live_app, look):
     text-align rule for Keskitetty dropped; the hero's box margins for Oikea
     dropped (the V2 card's align-items for Oikea); the Keskitetty button-row
     rule dropped; the label rule's Oikea margin dropped; the prose band's
-    span dropped; on Perus the boxes below the hero left out of the Oikea
-    margins rule (.blocks, .contact-copy); on Kuvallinen the fact row left
+    span dropped; on Perus the blocks column's text left out of the Oikea
+    rule, or .contact-copy left out of the margins rule, or the hours and
+    pictures moved with the text (the column moved as one box, round 2); on Kuvallinen the fact row left
     out of the Keskitetty row rule."""
     heading, hero_box, hero, added_heading, link, row, column = MOVES[look]
     edit_published_payload(live_app, "hero", lambda p: p.update(style=look))
     edit_published_payload(live_app, "palvelut", lambda p: p.update(blocks=PALVELUT_BLOCKS))
+    edit_published_payload(live_app, "vastaanottoajat", lambda p: p.update(blocks=HOURS_BLOCKS))
     for value, edge in EDGES.items():
-        for kind in ("hero", "tietoa", "palvelut", "yhteydenotto"):
+        for kind in ("hero", "tietoa", "palvelut", "vastaanottoajat", "yhteydenotto"):
             edit_published_payload(live_app, kind, lambda p, v=value: p.update(text_align=v))
         context, view = aligned_page(browser, live_app, 1440)
         try:
@@ -3217,8 +3227,21 @@ def test_alignment_moves_text_and_boxes(browser, live_app, look):
                 # the blocks column and the contact copy, each to its
                 # section's edge.
                 for inner, outer in (("#palvelut .blocks", "#palvelut"),
+                                     ("#palvelut .block-heading", "#palvelut"),
+                                     ("[data-kind=vastaanottoajat] .booking-note",
+                                      "[data-kind=vastaanottoajat]"),
                                      ("#yhteydenotto .contact-copy", "#yhteydenotto")):
                     assert_at_edge(box(view, inner), box(view, outer), edge, (value, inner))
+                # ... while the opening hours and a picture in a blocks
+                # column keep the place and width Oletus gives them: at the
+                # column's left, 30rem and 44rem wide (Q3).
+                for kept, outer, width in (
+                    ("[data-kind=vastaanottoajat] .hours", "[data-kind=vastaanottoajat]", 480),
+                    ("#palvelut .block-picture", "#palvelut", 704),
+                ):
+                    held, around = box(view, kept), box(view, outer)
+                    assert abs(held["left"] - around["innerLeft"]) < 2, (value, kept, held)
+                    assert abs(held["right"] - held["left"] - width) < 2, (value, kept, held)
             if look == "v2":
                 fact_row = view.locator("#tietoa .v2-fact-row").first
                 assert computed(fact_row, "justify-content") == ROW_EDGES[value], value
@@ -3279,26 +3302,34 @@ def test_peruuta_puts_the_alignment_mark_back(page, expect, live_app):
     expect(page.locator(".tasaus-row .tasaus-option.active")).to_have_count(1)
 
 
-def test_alignment_keeps_lists_in_a_prose_band(browser, live_app):
+@pytest.mark.parametrize("width", [1440, 390])
+def test_alignment_keeps_lists_in_a_prose_band(browser, live_app, width):
     """Kuvallinen, picture-less prose bands centred and set right: the
     label and the text span both columns, but the service list and the
     opening hours keep the box Oletus gives them (LLM-COP-121, Q3).
     Planted defect this catches: the kept-width rule dropped (the list
-    widens to the whole band)."""
+    widens to the whole band); the cap left outside a PC-only media
+    query (at 390 the band is one column and the cap shrinks the list);
+    the opening hours' row given the fact row's justify-content (the
+    `:not(.v2-hours-row)` dropped)."""
     edit_published_payload(live_app, "hero", lambda p: p.update(style="v2"))
     kept = ("#palvelut .v2-service-list", "[data-kind=vastaanottoajat] .v2-hours-row")
     boxes = {}
     for value in ("", "center", "right"):
         for kind in ("palvelut", "vastaanottoajat"):
             edit_published_payload(live_app, kind, lambda p, v=value: p.update(text_align=v))
-        context, view = aligned_page(browser, live_app, 1440)
+        context, view = aligned_page(browser, live_app, width, 900 if width > 720 else 844)
         try:
             boxes[value] = {s: box(view, s) for s in kept}
             boxes[value]["label"] = box(view, "#palvelut .v2-section-label")
+            boxes[value]["hours lines"] = computed(
+                view.locator("[data-kind=vastaanottoajat] .v2-hours-row"), "justify-content")
         finally:
             context.close()
     for value in ("center", "right"):
         for selector in kept:
             for side in ("left", "right"):
                 assert abs(boxes[value][selector][side] - boxes[""][selector][side]) < 2, (value, selector, side)
-        assert boxes[value]["label"]["right"] > boxes[""]["label"]["right"] + 100, value
+        assert boxes[value]["hours lines"] == boxes[""]["hours lines"], value
+        if width > 720:
+            assert boxes[value]["label"]["right"] > boxes[""]["label"]["right"] + 100, value

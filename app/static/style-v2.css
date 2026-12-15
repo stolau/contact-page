@@ -806,7 +806,8 @@ h1, h2 { font-family: var(--v2-serif); color: var(--v2-ink); font-weight: 400; }
    with no picture spans both columns when its text is centred or set
    right, as the accepted prose band draws it; the lists, opening hours and
    pictures in it keep the first column's width (1fr of 1.6fr, the band
-   having no gap) and place. Tasattu justifies the paragraphs and is Vasen for
+   having no gap) and place — on a PC only, since a phone draws the band as
+   one column. Tasattu justifies the paragraphs and is Vasen for
    everything else; on a phone it is Vasen outright, and the phone card
    keeps its full-width stretch (both in the 720px block below). What keeps
    its look under every choice does so by its own rule: the text in a fact
@@ -829,7 +830,9 @@ section.align-right :is(.v2-hero-intro, .v2-fact-cards, .v2-band-body, .v2-band-
 .align-center .v2-section-label::after { margin-left: auto; margin-right: auto; }
 .align-right .v2-section-label::after { margin-left: auto; }
 .v2-band-prose:is(.align-center, .align-right) > * { grid-column: 1 / -1; }
-.v2-band-prose:is(.align-center, .align-right) :is(.v2-band-copy, .v2-blocks) > :is(ul, img) { max-width: 62.5%; }
+@media (min-width: 721px) {
+  .v2-band-prose:is(.align-center, .align-right) :is(.v2-band-copy, .v2-blocks) > :is(ul, img) { max-width: 62.5%; }
+}
 
 /* ---- footer (v2-cp-section-contact.footer) --------------------------- */
 
