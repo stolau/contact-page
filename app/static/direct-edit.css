@@ -448,8 +448,8 @@ body.direct-edit .direct-ghost-name {
   text-transform: uppercase;
 }
 body.direct-edit .direct-ghost-title { font-size: 1.2rem; }
-body.direct-edit .direct-ghost-refused { display: none; color: #a33; font-weight: 700; }
-body.direct-edit .direct-ghost.direct-ghost-refused .direct-ghost-refused { display: inline; }
+body.direct-edit .direct-ghost-mark { display: none; color: #a33; font-weight: 700; }
+body.direct-edit .direct-ghost.direct-ghost-refused .direct-ghost-mark { display: inline; }
 
 body.direct-edit .direct-insert-line {
   position: fixed;

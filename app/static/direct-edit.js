@@ -1008,7 +1008,7 @@
       if (text) body.appendChild(el("span", "direct-ghost-title", text));
     }
     ghost.appendChild(body);
-    ghost.appendChild(el("span", "direct-ghost-refused", "⊘"));
+    ghost.appendChild(el("span", "direct-ghost-mark", "⊘"));
     document.body.appendChild(ghost);
     return ghost;
   }

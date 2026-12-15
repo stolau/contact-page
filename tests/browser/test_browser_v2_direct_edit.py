@@ -34,16 +34,31 @@ owner's data.
 """
 
 import json
+import re
 
 import pytest
 
 from app import db as database
+from app.fields import SECTION_NAMES
 from tests.browser.conftest import (
     V2_STYLESHEET,
+    band,
+    drafts_by_kind,
+    grip_of,
+    ids_by_kind,
     png_bytes,
+    press_and_move,
+    section_writes,
+    seed_tietoa_blocks,
     set_hero_draft_style,
+    stored_names,
 )
-from tests.conftest import assert_absent_from_app, edit_published_payload
+from tests.conftest import (
+    assert_absent_from_app,
+    edit_published_payload,
+    section_rows,
+    set_section_state,
+)
 
 # Only page_v2.html emits this class — measured, eleven times there and
 # zero times in page.html — so it is what tells a served V2 apart from a
@@ -818,3 +833,116 @@ def test_direct_edit_binds_every_field_in_both_halves(page, live_app, expect):
     ]
     hidden_away = [f for f in at_phone if not f["shown"] or not f["editable"]]
     assert hidden_away == [], hidden_away
+
+
+# --- LLM-COP-127: moving elements and sections on the V2 page ---------------
+#
+# The same questions test_browser_direct_edit.py asks of V1, asked of V2's
+# own markup: its split bands, its hero card and its alternating sides.
+# The rows are seeded before the page is opened again, so the fixture's V2
+# guard still stands for the document every test drives.
+
+TALL = {"width": 1280, "height": 1500}
+
+
+def reopen(page, live_app):
+    page.goto(f"{live_app.base_url}/muokkaa/sivu")
+    assert page.locator(V2_ONLY_CLASS).count() > 0
+    return section_writes(page)
+
+
+def drawn_kinds(page):
+    return page.locator("main section[data-kind]").evaluate_all(
+        "bands => bands.map(band => band.dataset.kind)"
+    )
+
+
+def test_page_drag_reorders_within_section_on_v2(v2_page, expect, live_app):
+    """LLM-COP-127 acceptance 3 (V2): in V2's Tietoa band the third drawn
+    element, dragged by its grip above the first, is one draft write, and
+    after the reload the band draws the new order.
+    Plant: the grip not drawn on a V2 field host."""
+    seed_tietoa_blocks(live_app)
+    ids = ids_by_kind(live_app)
+    v2_page.set_viewport_size(TALL)
+    writes = reopen(v2_page, live_app)
+    tietoa = band(v2_page, "tietoa")
+    phone = tietoa.locator('[data-block="3"]')
+    expect(phone).to_have_class(re.compile("v2-block-phone"))
+    # A built-in field host has its grip on V2 too.
+    grip_of(v2_page, tietoa.locator('[data-field="nostolause"]'))
+    grip = grip_of(v2_page, phone)
+    first = tietoa.locator('[data-block="1"]').bounding_box()
+    press_and_move(v2_page, grip, first["x"] + 60, first["y"] + 4)
+    expect(v2_page.locator(".direct-insert-line")).to_be_visible()
+    with v2_page.expect_navigation():
+        v2_page.mouse.up()
+    assert [(m, p) for m, p, _ in writes] == [("PUT", f"api/sections/{ids['tietoa']}/draft")]
+    assert stored_names(drafts_by_kind(live_app)["tietoa"]["blocks"]) == [
+        "section_label", "phone", "nostolause", "leipäteksti", "link",
+    ]
+    expect(band(v2_page, "tietoa").locator('[data-block="1"]')).to_have_class(
+        re.compile("v2-block-phone")
+    )
+
+
+def test_section_handle_reorders_live_on_v2(v2_page, expect, live_app):
+    """LLM-COP-127 acceptance 9 (V2), with a hidden section: Tietoa dragged
+    by its handle below Palvelut is one PUT /api/sections/order with every
+    id, the hidden one in its slot, and / draws the new order at once.
+    Downwards here, where V1's test goes up: V2's hero is as tall as the
+    window, so its middle and Tietoa's handle are never on screen together.
+    Plant: only the shown ids sent."""
+    set_section_state(live_app, "sijainti", "hidden")
+    before = [row["id"] for row in section_rows(live_app)]
+    ids = ids_by_kind(live_app)
+    v2_page.set_viewport_size(TALL)
+    writes = reopen(v2_page, live_app)
+    tietoa = band(v2_page, "tietoa")
+    tietoa.evaluate("node => window.scrollTo(0, node.getBoundingClientRect().top + window.scrollY - 160)")
+    handle = tietoa.locator(".direct-section-handle")
+    palvelut = band(v2_page, "palvelut").bounding_box()
+    press_and_move(v2_page, handle, 400, palvelut["y"] + palvelut["height"] / 2 + 40)
+    expect(tietoa).to_have_class(re.compile("direct-section-dragging"))
+    expect(v2_page.locator(".direct-ghost-section .direct-ghost-name")).to_have_text("Tietoa minusta")
+    with v2_page.expect_navigation():
+        v2_page.mouse.up()
+    rest = [i for i in before if i != ids["tietoa"]]
+    at = rest.index(ids["vastaanottoajat"])
+    expected = rest[:at] + [ids["tietoa"]] + rest[at:]
+    assert expected[-1] == ids["sijainti"]
+    assert writes == [("PUT", "api/sections/order", {"ids": expected})]
+    # The public page is V1 (the V2 choice is only drafted); its order moved.
+    v2_page.goto(f"{live_app.base_url}/")
+    assert drawn_kinds(v2_page) == [
+        "hero", "palvelut", "tietoa", "vastaanottoajat", "yhteydenotto",
+    ]
+
+
+def test_grip_menu_by_keyboard_on_v2(v2_page, expect, live_app):
+    """LLM-COP-127 acceptance 11 (V2): an added block's menu offers the
+    other sections under "Siirrä osioon", and choosing one moves it last
+    there in one PUT /api/sections/drafts; a built-in element's has none.
+    Plant: the section list drawn for every grip."""
+    seed_tietoa_blocks(live_app)
+    ids = ids_by_kind(live_app)
+    writes = reopen(v2_page, live_app)
+    tietoa = band(v2_page, "tietoa")
+    builtin = tietoa.locator('.direct-grip[aria-label="Siirrä: Nostolause"]')
+    builtin.focus()
+    v2_page.keyboard.press("Enter")
+    words = v2_page.locator(".direct-grip-menu .direct-grip-menu-item, .direct-grip-menu-title")
+    expect(words).to_have_text(["Ylös", "Alas"])
+    v2_page.keyboard.press("Escape")
+
+    tietoa.locator('.direct-grip[aria-label="Siirrä: Puhelin"]').focus()
+    v2_page.keyboard.press("Enter")
+    others = [SECTION_NAMES[k] for k in drawn_kinds(v2_page) if k != "tietoa"]
+    expect(words).to_have_text(["Ylös", "Alas", "Siirrä osioon"] + others)
+    v2_page.locator(".direct-grip-menu-item", has_text="Aloitusosio").focus()
+    with v2_page.expect_navigation():
+        v2_page.keyboard.press("Enter")
+    assert [(m, p) for m, p, _ in writes] == [("PUT", "api/sections/drafts")]
+    assert {e["id"] for e in writes[0][2]["drafts"]} == {ids["tietoa"], ids["hero"]}
+    assert drafts_by_kind(live_app)["hero"]["blocks"][-1]["type"] == "phone"
+    expect(band(v2_page, "hero").locator(".v2-block-phone")).to_have_count(1)
