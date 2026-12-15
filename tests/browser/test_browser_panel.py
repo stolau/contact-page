@@ -3088,11 +3088,12 @@ LOOKS = {
 
 @pytest.mark.parametrize("look", ["v1", "v2"])
 def test_alignment_drawn_per_device(browser, live_app, look):
-    """The hero's choice as the browser computes it, at 1440 and at 390.
+    """The hero's choice as the browser draws it, at 1440 and at 390.
     Tasattu: the ingress justified on a PC and set left on a phone.
     Keskitetty: the text centred on a phone too (Kuvallinen's phone card is
     left under Oletus). Oikea: the built-in button row and a blocks hero's
     row both at the right edge, and a fact card's text still left.
+    Vasen and Oletus: a blocks hero's row at the left edge and centred.
 
     Planted defects this catches: the Oikea button-row rule missing the
     added row — its `.blocks .cta-row` / `.v2-block-cta-row` argument
@@ -3102,7 +3103,9 @@ def test_alignment_drawn_per_device(browser, live_app, look):
     a fact card inheriting
     the choice (its own `text-align: left` removed); the hero list's own
     `text-align: center` dropped (it inherits the choice); the Vasen margins rule
-    dropped (a blocks hero's rule line stays centred)."""
+    dropped (a blocks hero's rule line stays centred); the Vasen row rule's
+    `.blocks .cta-row` / `.v2-block-cta-row` argument dropped (a blocks
+    hero's row stays centred)."""
     ingress_pc, ingress_phone, text_box, row, blocks_row, fact = LOOKS[look]
     edit_published_payload(live_app, "hero", lambda p: p.update(style=look))
 
