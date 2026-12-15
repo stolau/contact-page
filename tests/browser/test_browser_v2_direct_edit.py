@@ -42,7 +42,6 @@ from app import db as database
 from app.fields import SECTION_NAMES
 from tests.browser.conftest import (
     V2_STYLESHEET,
-    band,
     drafts_by_kind,
     grip_of,
     ids_by_kind,
@@ -52,6 +51,9 @@ from tests.browser.conftest import (
     seed_tietoa_blocks,
     set_hero_draft_style,
     stored_names,
+)
+from tests.browser.conftest import (
+    band as drawn_band,
 )
 from tests.conftest import (
     assert_absent_from_app,
@@ -866,7 +868,7 @@ def test_page_drag_reorders_within_section_on_v2(v2_page, expect, live_app):
     ids = ids_by_kind(live_app)
     v2_page.set_viewport_size(TALL)
     writes = reopen(v2_page, live_app)
-    tietoa = band(v2_page, "tietoa")
+    tietoa = drawn_band(v2_page, "tietoa")
     phone = tietoa.locator('[data-block="3"]')
     expect(phone).to_have_class(re.compile("v2-block-phone"))
     # A built-in field host has its grip on V2 too.
@@ -881,7 +883,7 @@ def test_page_drag_reorders_within_section_on_v2(v2_page, expect, live_app):
     assert stored_names(drafts_by_kind(live_app)["tietoa"]["blocks"]) == [
         "section_label", "phone", "nostolause", "leipäteksti", "link",
     ]
-    expect(band(v2_page, "tietoa").locator('[data-block="1"]')).to_have_class(
+    expect(drawn_band(v2_page, "tietoa").locator('[data-block="1"]')).to_have_class(
         re.compile("v2-block-phone")
     )
 
@@ -898,10 +900,10 @@ def test_section_handle_reorders_live_on_v2(v2_page, expect, live_app):
     ids = ids_by_kind(live_app)
     v2_page.set_viewport_size(TALL)
     writes = reopen(v2_page, live_app)
-    tietoa = band(v2_page, "tietoa")
+    tietoa = drawn_band(v2_page, "tietoa")
     tietoa.evaluate("node => window.scrollTo(0, node.getBoundingClientRect().top + window.scrollY - 160)")
     handle = tietoa.locator(".direct-section-handle")
-    palvelut = band(v2_page, "palvelut").bounding_box()
+    palvelut = drawn_band(v2_page, "palvelut").bounding_box()
     press_and_move(v2_page, handle, 400, palvelut["y"] + palvelut["height"] / 2 + 40)
     expect(tietoa).to_have_class(re.compile("direct-section-dragging"))
     expect(v2_page.locator(".direct-ghost-section .direct-ghost-name")).to_have_text("Tietoa minusta")
@@ -927,7 +929,7 @@ def test_grip_menu_by_keyboard_on_v2(v2_page, expect, live_app):
     seed_tietoa_blocks(live_app)
     ids = ids_by_kind(live_app)
     writes = reopen(v2_page, live_app)
-    tietoa = band(v2_page, "tietoa")
+    tietoa = drawn_band(v2_page, "tietoa")
     builtin = tietoa.locator('.direct-grip[aria-label="Siirrä: Nostolause"]')
     builtin.focus()
     v2_page.keyboard.press("Enter")
@@ -945,4 +947,4 @@ def test_grip_menu_by_keyboard_on_v2(v2_page, expect, live_app):
     assert [(m, p) for m, p, _ in writes] == [("PUT", "api/sections/drafts")]
     assert {e["id"] for e in writes[0][2]["drafts"]} == {ids["tietoa"], ids["hero"]}
     assert drafts_by_kind(live_app)["hero"]["blocks"][-1]["type"] == "phone"
-    expect(band(v2_page, "hero").locator(".v2-block-phone")).to_have_count(1)
+    expect(drawn_band(v2_page, "hero").locator(".v2-block-phone")).to_have_count(1)

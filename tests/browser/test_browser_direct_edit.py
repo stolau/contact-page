@@ -333,6 +333,7 @@ def test_page_drag_reorders_within_section(page, expect, live_app):
     point = (first["x"] + 60, first["y"] + 4)
     press_and_move(page, grip, *point)
     expect(page.locator(".direct-insert-line")).to_be_visible()
+    assert computed(page.locator(".direct-insert-line"), "backgroundColor") != "rgba(0, 0, 0, 0)"
     assert computed(phone, "outlineStyle") == "dashed"
     ghost = page.locator(".direct-ghost").bounding_box()
     assert ghost["x"] > point[0] and ghost["y"] > point[1], ghost
@@ -693,6 +694,8 @@ def test_empty_section_shows_drop_zone(page, expect, live_app):
     zone = page.locator(".direct-drop-zone")
     expect(zone).to_have_text("Pudota lohko tähän")
     palvelut = band(page, "palvelut")
+    # The band grows to hold the zone, however little it draws.
+    assert computed(palvelut, "minHeight") != "0px"
     box = palvelut.bounding_box()
     inside = zone.bounding_box()
     assert box["y"] <= inside["y"] and inside["y"] + inside["height"] <= box["y"] + box["height"]
