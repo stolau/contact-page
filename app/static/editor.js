@@ -6,7 +6,8 @@
  * serializes the DOM back to the sanitizer's allowlist — only strong,
  * em, br and a[href] ever come out (b normalizes to strong, i to em;
  * block breaks become br; an unsafe href drops the link and keeps its
- * text, mirroring app/sanitize.py).
+ * text, mirroring app/sanitize.py). An empty line is one br, as typed
+ * (LLM-COP-135).
  *
  * Two optional keys let direct edit reuse this instead of forking it,
  * and neither changes the path taken when it is not passed:
@@ -17,6 +18,10 @@
  *
  * createUndoStack(read, write) is the one snapshot undo implementation,
  * exported so plain fields (which have no editor) share it.
+ *
+ * richCaretOffset(root, node, offset) and richCaretPoint(root, units) turn
+ * a caret into a count of serialize's output units and back, so a field
+ * redrawn from its saved text gets its caret back on the same line.
  *
  * This module knows nothing about panels, sections, drafts or fetch —
  * options.onInput is its only way to speak.
@@ -70,11 +75,36 @@
     return text;
   }
 
-  function serialize(node) {
+  /* `line` is true for a node that ends a line: a div or p the browser
+   * wraps a line in, and an inline element that is the last child of
+   * one. A <br> that is the last child there is the placeholder that
+   * holds the line open (Chrome's empty line is <div><br></div>, or
+   * <div><b><br></b></div> with bold on; Firefox ends a line in one too),
+   * not a break of its own, so it is left out: the break between lines
+   * is the one each line after the first opens with. A strong or em left
+   * with nothing in it is dropped with it. A field that ends in an empty
+   * line, or in a line ending in a <br> it keeps (Shift+Enter), gets one
+   * more <br>, because a trailing <br> makes no line of its own. Stored
+   * text is flat (text and <br>), so it serializes back to itself.
+   * richCaretOffset counts the same units. */
+  // A line's serialized content that ends in a <br>, inside any inline
+  // tags it closes.
+  var ENDS_IN_BREAK = /<br>(<\/(strong|em|a)>)*$/;
+
+  function wrap(tag, inner) {
+    return inner ? "<" + tag + ">" + inner + "</" + tag + ">" : "";
+  }
+
+  function serialize(node, line) {
     var out = "";
+    var lineBefore = false;
+    var endsInEmptyLine = false;
     var children = node.childNodes;
     for (var i = 0; i < children.length; i++) {
       var child = children[i];
+      var length = out.length;
+      var emptyLine = false;
+      var ends = line && i === children.length - 1;
       if (child.nodeType === Node.TEXT_NODE) {
         out += escapeText(child.nodeValue);
       } else if (child.nodeType === Node.ELEMENT_NODE) {
@@ -82,34 +112,120 @@
         if (DROP_WITH_CONTENT.indexOf(tag) !== -1) {
           // Dropped with its subtree — no recursion, no text.
         } else if (tag === "br") {
-          out += "<br>";
+          if (!(line && i === children.length - 1)) out += "<br>";
         } else if (tag === "b" || tag === "strong") {
-          out += "<strong>" + serialize(child) + "</strong>";
+          out += wrap("strong", serialize(child, ends));
         } else if (tag === "i" || tag === "em") {
-          out += "<em>" + serialize(child) + "</em>";
+          out += wrap("em", serialize(child, ends));
         } else if (tag === "a") {
           // getAttribute, not .href: the raw value is what the server
           // will judge, and .href would resolve it against the page.
           var href = safeHref(child.getAttribute("href"));
           if (href === null) {
-            out += serialize(child);
+            out += serialize(child, ends);
           } else {
             out +=
               '<a href="' +
               escapeAttribute(href) +
               '">' +
-              serialize(child) +
+              serialize(child, ends) +
               "</a>";
           }
         } else if (tag === "div" || tag === "p") {
           // Browsers wrap lines in divs/ps inside contenteditable.
-          out += (out ? "<br>" : "") + serialize(child);
+          var content = serialize(child, true);
+          var opensWithBreak = Boolean(out || lineBefore);
+          out += (opensWithBreak ? "<br>" : "") + content;
+          emptyLine = (opensWithBreak && !content) ||
+            ENDS_IN_BREAK.test(content);
+          lineBefore = true;
         } else {
-          out += serialize(child);
+          out += serialize(child, ends);
         }
       }
+      if (emptyLine) endsInEmptyLine = true;
+      else if (out.length > length) endsInEmptyLine = false;
     }
+    // A line inside a line leaves the trailing break to the field.
+    if (line) endsInEmptyLine = false;
+    if (endsInEmptyLine) out += "<br>";
     return out;
+  }
+
+  /* A caret (node, offset) inside root as a count of the units serialize
+   * makes of what comes before it: each character, each <br> it keeps,
+   * and the break each line after the first opens with. A placeholder
+   * <br> counts nothing, as serialize leaves it out (LLM-COP-135). */
+  function richCaretOffset(root, node, offset) {
+    var count = 0;
+    function walk(parent, line) {
+      var kids = parent.childNodes;
+      var anyBefore = false;
+      for (var i = 0; i <= kids.length; i++) {
+        if (parent === node && i === offset) return true;
+        if (i === kids.length) break;
+        var child = kids[i];
+        var before = count;
+        if (child.nodeType === 3) {
+          if (child === node) {
+            count += offset;
+            return true;
+          }
+          count += child.nodeValue.length;
+        } else if (child.nodeType === 1) {
+          var tag = child.tagName;
+          if (tag === "BR") {
+            if (!(line && i === kids.length - 1)) count += 1;
+          } else if (tag === "DIV" || tag === "P") {
+            if (anyBefore) count += 1;
+            anyBefore = true;
+            if (walk(child, true)) return true;
+          } else if (walk(child, line && i === kids.length - 1)) {
+            return true;
+          }
+        }
+        anyBefore = anyBefore || count > before;
+      }
+      return false;
+    }
+    walk(root, false);
+    return count;
+  }
+
+  /* The point `units` into a field drawn from saved text: the inverse of
+   * richCaretOffset over text and <br>, which is all the saved text
+   * holds. A count that ends on a <br> is the point just after it, the
+   * start of the next line. */
+  function richCaretPoint(root, units) {
+    var last = { node: root, offset: 0 };
+    var found = null;
+    function walk(parent) {
+      for (var i = 0; i < parent.childNodes.length; i++) {
+        var child = parent.childNodes[i];
+        if (child.nodeType === 3) {
+          if (units <= child.nodeValue.length) {
+            found = { node: child, offset: units };
+            return true;
+          }
+          units -= child.nodeValue.length;
+          last = { node: child, offset: child.nodeValue.length };
+        } else if (child.nodeType === 1) {
+          if (child.tagName === "BR") {
+            if (units === 0) {
+              found = { node: parent, offset: i };
+              return true;
+            }
+            units -= 1;
+            last = { node: parent, offset: i + 1 };
+          } else if (walk(child)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+    walk(root);
+    return found || last;
   }
 
   function placeCaretAtEnd(element) {
@@ -338,4 +454,6 @@
 
   window.createRichEditor = createRichEditor;
   window.createUndoStack = createUndoStack;
+  window.richCaretOffset = richCaretOffset;
+  window.richCaretPoint = richCaretPoint;
 })();

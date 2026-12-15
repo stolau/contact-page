@@ -175,6 +175,29 @@ def test_tallenna_luonnos_stores_exactly_what_the_page_shows(page, expect, live_
     assert hero_draft(live_app)["title"] == page.locator(HEADING).text_content()
 
 
+def test_direct_edit_rich_field_stores_an_empty_line_as_one_break(
+    page, expect, live_app
+):
+    """LLM-COP-135: a rich field edited in place goes through the same
+    serialize as the panel (direct-edit.js bindRich, editor.getHTML()), so
+    Enter, Enter, "X" at the end of the hero's Ingressi stores two breaks
+    before the X, not three. Plant: the old serialize."""
+    open_direct_edit(page, live_app)
+    before = hero_draft(live_app)["ingress"]
+    field = page.locator('[data-field="ingress"]:visible')
+    field.click()
+    page.keyboard.press("Control+End")
+    page.keyboard.press("Enter")
+    page.keyboard.press("Enter")
+    page.keyboard.type("X")
+    expect(page.locator(".direct-changes-count")).to_have_text("1")
+
+    page.click(".direct-tallenna")
+    expect(page.locator(".direct-changes")).to_be_hidden()
+
+    assert hero_draft(live_app)["ingress"] == before + "<br><br>X"
+
+
 def test_a_dropped_save_connection_says_yhteysvirhe(page, expect, live_app):
     """A dropped connection, produced for real by aborting the route.
 

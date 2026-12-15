@@ -2894,6 +2894,78 @@ def test_move_keeps_a_rich_text_caret_on_an_empty_new_line(page, expect, live_ap
     assert block_row(page, "text").locator(".rich-editor").inner_text().split() == ["ab", "X"]
 
 
+def text_block(blocks):
+    return next(block for block in blocks if block["type"] == "text")
+
+
+def test_an_empty_line_is_stored_as_one_break(page, expect, live_app):
+    """LLM-COP-135: "ab", Enter, Enter, "X" in a Teksti block is stored as
+    ab<br><br>X, and the field drawn again from it after a reload shows X
+    on line 3, not 4. This is the test that reads the shape Chrome really
+    hands serialize (an empty line is <div><br></div>). Plant: the old
+    serialize, which kept the empty line's placeholder br as well as the
+    break between lines (ab<br><br><br>X)."""
+    def keys():
+        page.keyboard.type("ab")
+        page.keyboard.press("Enter")
+        page.keyboard.press("Enter")
+        page.keyboard.type("X")
+
+    rich_text_row(page, expect, live_app, keys)
+    assert text_block(hero_draft(live_app)["blocks"])["text"] == "ab<br><br>X"
+    page.reload()
+    editor = block_row(page, "text").locator(".rich-editor")
+    expect(editor).to_have_count(1)
+    assert editor.inner_text().split("\n") == ["ab", "", "X"]
+
+
+def test_move_keeps_a_rich_text_caret_after_an_empty_line(page, expect, live_app):
+    """LLM-COP-135: a caret at the start of the line under an empty line
+    stays there across the move's redraw. Plant: the caret count still
+    counting the empty line's placeholder br (the caret lands one unit
+    late, after the c)."""
+    def keys():
+        page.keyboard.type("ab")
+        page.keyboard.press("Enter")
+        page.keyboard.press("Enter")
+        page.keyboard.type("cd")
+
+    editor = rich_text_row(page, expect, live_app, keys)
+    held = hold_move(page)
+    editor.click()
+    page.keyboard.press("Control+End")
+    page.keyboard.press("Home")
+    with page.expect_response("**/api/sections/drafts"):
+        held[0].continue_()
+    expect(block_row(page, "link")).to_have_count(0)
+    page.keyboard.type("X")
+    lines = block_row(page, "text").locator(".rich-editor").inner_text().split("\n")
+    assert lines == ["ab", "", "Xcd"]
+
+
+def test_an_empty_line_typed_in_bold_is_stored_as_one_break(page, expect, live_app):
+    """LLM-COP-135 review 1: with bold on, Chrome holds an empty line open
+    with <div><b><br></b></div>, the placeholder inside the bold. "ab",
+    Enter, Enter, "X" in bold still stores two breaks before the X, and the
+    field drawn again after a reload shows X on line 3. Plant: the line's
+    end not passed into the bold (the placeholder kept, X on line 4)."""
+    def keys():
+        page.keyboard.press("Control+b")
+        page.keyboard.type("ab")
+        page.keyboard.press("Enter")
+        page.keyboard.press("Enter")
+        page.keyboard.type("X")
+
+    rich_text_row(page, expect, live_app, keys)
+    stored = text_block(hero_draft(live_app)["blocks"])["text"]
+    assert stored.count("<br>") == 2, stored
+    assert "<strong>" in stored, stored
+    page.reload()
+    editor = block_row(page, "text").locator(".rich-editor")
+    expect(editor).to_have_count(1)
+    assert editor.inner_text().split("\n") == ["ab", "", "X"]
+
+
 def test_picture_block_upload_stores_its_reference(page, expect, live_app):
     """LLM-COP-116 (covers LLM-COP-107): a picture block's upload writes the
     stored reference onto that block — `block.image = result.ref;` then
