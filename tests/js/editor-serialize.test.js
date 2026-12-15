@@ -181,6 +181,22 @@ const LINE_CASES = {
     text("x"),
     el("div", {}, [text("ab"), el("br"), el("br")]),
     el("div", {}, [text("cd")])
+  ],
+  // Pasted HTML that nests line divs, its last inner line empty.
+  nestedEnd: () => [
+    text("x"),
+    el("div", { dir: "ltr" }, [
+      el("div", {}, [text("a")]),
+      el("div", {}, [el("br")])
+    ])
+  ],
+  nestedMid: () => [
+    text("x"),
+    el("div", { dir: "ltr" }, [
+      el("div", {}, [text("a")]),
+      el("div", {}, [el("br")])
+    ]),
+    el("div", {}, [text("Z")])
   ]
 };
 
@@ -264,6 +280,19 @@ function shiftEnterContract(createRichEditor) {
   );
 }
 
+function nestedLinesContract(createRichEditor) {
+  assert.strictEqual(
+    serialized(createRichEditor, LINE_CASES.nestedEnd()),
+    "x<br>a<br><br>",
+    "nested lines ending in an empty line add one trailing break, once"
+  );
+  assert.strictEqual(
+    serialized(createRichEditor, LINE_CASES.nestedMid()),
+    "x<br>a<br><br>Z",
+    "nested lines ending in an empty line, mid-field, keep one empty line"
+  );
+}
+
 test("an empty line between two lines is one break", () => {
   emptyLineBetweenContract(loadModule("editor.js").createRichEditor);
 });
@@ -286,6 +315,10 @@ test("an empty line typed in bold is one break", () => {
 
 test("a last line ending in Shift+Enter keeps its empty line", () => {
   shiftEnterContract(loadModule("editor.js").createRichEditor);
+});
+
+test("nested lines ending in an empty line keep exactly that line", () => {
+  nestedLinesContract(loadModule("editor.js").createRichEditor);
 });
 
 test("stored text is a fixed point", () => {
@@ -343,6 +376,12 @@ const SERIALIZE_PLANTS = [
     contract: boldEmptyLineContract,
     from: 'return inner ? "<" + tag + ">" + inner + "</" + tag + ">" : "";',
     to: 'return "<" + tag + ">" + inner + "</" + tag + ">";'
+  },
+  {
+    name: "a nested line adding its own trailing break",
+    contract: nestedLinesContract,
+    from: "    if (line) endsInEmptyLine = false;\n",
+    to: ""
   },
   {
     name: "a line ending in a kept br not counted as an empty last line",
@@ -455,6 +494,19 @@ function caretsOf(name, root) {
       [k[1].childNodes[0], 0, 1, 0], [k[1].childNodes[0], 2, 1, 2],
       [k[1], 2, 2, 0],
       [k[2].childNodes[0], 0, 3, 0], [k[2].childNodes[0], 2, 3, 2]
+    ],
+    nestedEnd: () => [
+      [k[0], 0, 0, 0], [k[0], 1, 0, 1],
+      [k[1].childNodes[0].childNodes[0], 0, 1, 0],
+      [k[1].childNodes[0].childNodes[0], 1, 1, 1],
+      [k[1].childNodes[1], 0, 2, 0]
+    ],
+    nestedMid: () => [
+      [k[0], 0, 0, 0], [k[0], 1, 0, 1],
+      [k[1].childNodes[0].childNodes[0], 0, 1, 0],
+      [k[1].childNodes[0].childNodes[0], 1, 1, 1],
+      [k[1].childNodes[1], 0, 2, 0],
+      [k[2].childNodes[0], 0, 3, 0], [k[2].childNodes[0], 1, 3, 1]
     ]
   }[name]();
 }

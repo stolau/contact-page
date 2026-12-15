@@ -146,6 +146,8 @@
       if (emptyLine) endsInEmptyLine = true;
       else if (out.length > length) endsInEmptyLine = false;
     }
+    // A line inside a line leaves the trailing break to the field.
+    if (line) endsInEmptyLine = false;
     if (endsInEmptyLine) out += "<br>";
     return out;
   }
