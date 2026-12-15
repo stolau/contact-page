@@ -14,6 +14,7 @@ fires by accident, and advanced explicitly where a timer is the subject.
 import json
 import re
 
+from app import db as database
 from app.images import MESSAGES
 from app.seed import SEED_SECTIONS
 from tests.browser.conftest import (
@@ -1961,6 +1962,934 @@ def test_refusal_after_a_switch_marks_no_row_of_the_new_section(page, expect, li
     expect(page.locator(".save-failed-note")).to_be_visible()
     expect(page.locator(".block-row-error")).to_have_count(0)
     expect(page.locator(".block-error-text")).to_have_count(0)
+
+
+# ---- LLM-COP-120: drag a block row, or move it to another section ----
+#
+# A row is dragged by its grip with the real mouse (pointer events). A move
+# within a section goes through the debounced autosave; a move to another
+# section is one PUT /api/sections/drafts, saved at once.
+
+
+def centre(locator):
+    box = locator.bounding_box()
+    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+
+def sisalto_body(page):
+    return page.locator('.panel-body[data-panel="sisalto"]')
+
+
+def muut_osiot_row(page, name):
+    return page.locator(".muut-osiot-list li").filter(
+        has=page.locator(".muut-osiot-name", has_text=name)
+    )
+
+
+def press_grip(page, name):
+    """Scroll the row's grip into view and hold the mouse down on it."""
+    grip = block_row(page, name).locator(".block-grip")
+    grip.scroll_into_view_if_needed()
+    x, y = centre(grip)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 4, y + 8, steps=3)
+    return x
+
+
+def drag_onto_section(page, x, name):
+    """With a drag held, hold the pointer at the panel's foot until the
+    Muut osiot row is in view (the panel scrolls itself), then go onto it."""
+    target = muut_osiot_row(page, name)
+    foot = sisalto_body(page).bounding_box()
+    bottom = foot["y"] + foot["height"]
+    for _ in range(200):
+        box = target.bounding_box()
+        if box and box["y"] + box["height"] < bottom - 60:
+            break
+        page.mouse.move(x, bottom - 8, steps=2)
+    box = target.bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.4, box["y"] + box["height"] / 2, steps=5)
+    return target
+
+
+def added_link(page, expect, text):
+    """A Linkki added under the hero's last row, its text typed and saved."""
+    add_after(page, "credentials", "Linkki")
+    block_row(page, "link").locator("input[type=text]").first.fill(text)
+    autosave_now(page)
+
+
+def test_drag_reorders_and_autosaves(page, expect, live_app):
+    """LLM-COP-120: a drag-select inside a text row moves nothing; the
+    Alaotsikko row dragged by its grip above the first row shows the
+    insertion line and the dashed gap while held, and the autosave's PUT
+    carries the new order; Ylös / Alas move it back. Plant: the drag started
+    from the whole row instead of the grip."""
+    puts = []
+    page.on("request", lambda r: puts.append(r.url) if r.method == "PUT" else None)
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+
+    # A text selection inside a row is not a drag.
+    box = block_row(page, "kicker").locator("input[type=text]").bounding_box()
+    page.mouse.move(box["x"] + 8, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 8, box["y"] + 260, steps=8)
+    expect(page.locator(".block-insert-line")).to_have_count(0)
+    page.mouse.up()
+    page.clock.fast_forward("00:05")
+    assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
+    assert puts == []
+    assert hero_draft(live_app)["blocks"] is None
+
+    sisalto_body(page).evaluate("body => { body.scrollTop = 0; }")
+    x = press_grip(page, "subtitle")
+    kicker = block_row(page, "kicker").bounding_box()
+    page.mouse.move(x + 20, kicker["y"] + 6, steps=6)
+    line = page.locator(".block-list .block-insert-line")
+    expect(line).to_be_visible()
+    gap = block_row(page, "subtitle")
+    expect(gap).to_have_class(re.compile("block-row-dragging"))
+    assert computed(gap, "border-top-style") == "dashed"
+    assert computed(line, "background-color") == "rgb(163, 64, 31)"
+    expect(page.locator(".block-ghost")).to_contain_text("Teksti")
+    page.mouse.up()
+    expect(line).to_have_count(0)
+    expect(page.locator(".block-ghost")).to_have_count(0)
+
+    response = autosave_now(page)
+    assert response.request.method == "PUT"
+    assert stored_names(json.loads(response.request.post_data)["blocks"])[:3] == [
+        "subtitle", "kicker", "title",
+    ]
+    assert stored_names(hero_draft(live_app)["blocks"])[:3] == ["subtitle", "kicker", "title"]
+
+    block_row(page, "kicker").locator(".block-up").click()
+    block_row(page, "title").locator(".block-up").click()
+    autosave_now(page)
+    assert stored_names(hero_draft(live_app)["blocks"])[:3] == ["kicker", "title", "subtitle"]
+
+
+def test_drop_on_other_section_writes_both_in_one_request(page, expect, live_app):
+    """LLM-COP-120: an added Linkki dragged over the Palvelut row shows that
+    row outlined with Siirrä tänne; the release sends one PUT
+    /api/sections/drafts carrying both sections and no /draft PUT; the
+    block is last in Palvelut and gone from the hero. Plant: two single
+    PUTs."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    puts = []
+    page.on("request", lambda r: puts.append(r.url) if r.method == "PUT" else None)
+
+    x = press_grip(page, "link")
+    target = drag_onto_section(page, x, "Palvelut")
+    expect(target).to_have_class(re.compile("muut-osiot-drop"))
+    expect(target.locator(".muut-osiot-drop-pill")).to_have_text("Siirrä tänne")
+    assert computed(target, "outline-style") == "solid"
+    pill = target.locator(".muut-osiot-drop-pill")
+    assert computed(pill, "background-color") == "rgb(163, 64, 31)"
+    assert computed(pill, "color") == "rgb(255, 255, 255)"
+    # The ghost sits clear of the row, so its name and pill stay readable.
+    ghost = page.locator(".block-ghost").bounding_box()
+    row = target.bounding_box()
+    assert ghost["y"] + ghost["height"] <= row["y"], (ghost, row)
+    with page.expect_response("**/api/sections/drafts") as moved:
+        page.mouse.up()
+    assert moved.value.status == 200
+    body = json.loads(moved.value.request.post_data)
+    hero_id = hero_row(live_app)["id"]
+    palvelut_id = next(r["id"] for r in section_rows(live_app) if r["kind"] == "palvelut")
+    assert [d["id"] for d in body["drafts"]] == [hero_id, palvelut_id]
+    assert puts == [f"{live_app.base_url}/api/sections/drafts"]
+
+    assert "link" not in stored_names(hero_draft(live_app)["blocks"])
+    blocks = section_draft(live_app, "palvelut")["blocks"]
+    assert stored_names(blocks) == ["section_label", "services", "more_label", "link"]
+    assert blocks[-1] == {"type": "link", "text": "Ajanvaraus", "href": ""}
+    expect(block_row(page, "link")).to_have_count(0)
+    expect(muut_osiot_row(page, "Palvelut").locator(".muut-osiot-badge")).to_have_text("Luonnos")
+    expect(page.locator(".muut-osiot-drop")).to_have_count(0)
+
+
+def test_move_refused_restores_both(page, expect, live_app):
+    """LLM-COP-120: Palvelut already holds the most blocks a section may
+    (40, app/blocks.py MAX_BLOCKS), so the move's one request is refused
+    with 400: the Linkki is still in its row, nothing is stored in either
+    section, and Tallennus epäonnistui shows. Plant: the local draft
+    changed before the answer."""
+    palvelut = next(r for r in section_rows(live_app) if r["kind"] == "palvelut")
+    payload = json.loads(palvelut["draft"])
+    payload["blocks"] = [{"type": "heading", "text": f"Otsikko {n}"} for n in range(40)]
+    conn = database.connect(live_app.config["DATABASE"])
+    try:
+        conn.execute(
+            "UPDATE sections SET draft = ? WHERE id = ?",
+            (json.dumps(payload, ensure_ascii=False), palvelut["id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    before = hero_draft(live_app)
+
+    x = press_grip(page, "link")
+    drag_onto_section(page, x, "Palvelut")
+    with page.expect_response("**/api/sections/drafts") as moved:
+        page.mouse.up()
+    assert moved.value.status == 400
+    expect(page.locator(".save-failed-note")).to_be_visible()
+    expect(page.locator(".save-failed-note")).to_have_text("Tallennus epäonnistui")
+    expect(block_row(page, "link")).to_have_count(1)
+    expect(block_row(page, "link").locator("input[type=text]").first).to_have_value("Ajanvaraus")
+    assert hero_draft(live_app) == before
+    assert len(section_draft(live_app, "palvelut")["blocks"]) == 40
+    # The next autosave still carries the link: it never left the draft.
+    block_row(page, "link").locator("input[type=text]").first.fill("Ajanvaraus 2")
+    autosave_now(page)
+    assert hero_draft(live_app)["blocks"][-1]["text"] == "Ajanvaraus 2"
+
+
+def test_untouched_sections_stay_null(page, expect, live_app):
+    """LLM-COP-120: after a move from the hero to Palvelut, every other
+    section's `blocks` is still null. Plant: every section materialized on
+    load."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    block_row(page, "link").locator(".block-siirra").click()
+    with page.expect_response("**/api/sections/drafts") as moved:
+        page.locator(".block-move-target", has_text="Palvelut").click()
+    assert moved.value.status == 200
+    for row in section_rows(live_app):
+        blocks = json.loads(row["draft"])["blocks"]
+        if row["kind"] in ("hero", "palvelut"):
+            assert isinstance(blocks, list), row["kind"]
+        else:
+            assert blocks is None, row["kind"]
+
+
+def test_siirra_menu_moves_by_keyboard(page, expect, live_app):
+    """LLM-COP-120: Tab reaches Siirrä on an added row; Enter opens Siirrä
+    osioon listing the other sections with their badges and Lohko siirtyy
+    osion loppuun.; ArrowDown and Enter move the block last there. Plant:
+    the menu not focusable."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    row = block_row(page, "link")
+    row.locator("input[type=text]").last.focus()
+    # Back from the address box to the row head's buttons: Poista, Alas,
+    # Ylös, then Siirrä.
+    siirra = row.locator(".block-siirra")
+    for _ in range(12):
+        if siirra.evaluate("b => document.activeElement === b"):
+            break
+        page.keyboard.press("Shift+Tab")
+    assert siirra.evaluate("b => document.activeElement === b")
+    page.keyboard.press("Enter")
+    menu = row.locator(".block-move-menu")
+    expect(menu.locator(".block-move-title")).to_have_text("Siirrä osioon")
+    expect(menu.locator(".block-move-name")).to_have_text([
+        "Tietoa minusta", "Palvelut", "Vastaanottoajat", "Yhteydenottolomake", "Sijainti",
+    ])
+    expect(menu.locator(".block-move-badge").first).to_have_text("Julkaistu")
+    expect(menu.locator(".block-move-note")).to_have_text("Lohko siirtyy osion loppuun.")
+    expect(siirra).to_have_attribute("aria-expanded", "true")
+    assert computed(siirra, "background-color") == "rgb(34, 51, 59)"
+    first = menu.locator(".block-move-target").first
+    assert first.evaluate("b => document.activeElement === b")
+    page.keyboard.press("ArrowDown")
+    with page.expect_response("**/api/sections/drafts") as moved:
+        page.keyboard.press("Enter")
+    assert moved.value.status == 200
+    assert section_draft(live_app, "palvelut")["blocks"][-1]["type"] == "link"
+    expect(block_row(page, "link")).to_have_count(0)
+
+
+def test_builtin_row_cannot_cross(page, expect, live_app):
+    """LLM-COP-120 (LLM-COP-117 Q1): the Painike Ota yhteyttä row dragged
+    onto a Muut osiot row shows that row dimmed with Vain uudet lohkot voi
+    siirtää toiseen osioon, the ghost carries the no-entry mark, and the
+    release sends nothing; built-in rows have no Siirrä. Plant: the drop
+    target accepting any row."""
+    puts = []
+    page.on("request", lambda r: puts.append(r.url) if r.method == "PUT" else None)
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    expect(page.locator(".block-list .block-siirra")).to_have_count(0)
+
+    x = press_grip(page, "contact_label")
+    target = drag_onto_section(page, x, "Palvelut")
+    expect(target).to_have_class(re.compile("muut-osiot-refused"))
+    expect(target).not_to_have_class(re.compile("muut-osiot-drop"))
+    expect(target.locator(".muut-osiot-refused-note")).to_have_text(
+        "⊘Vain uudet lohkot voi siirtää toiseen osioon"
+    )
+    expect(target.locator(".muut-osiot-drop-pill")).to_have_count(0)
+    assert computed(target, "outline-style") == "dashed"
+    expect(page.locator(".block-ghost.block-ghost-refused .block-ghost-refused-mark")).to_be_visible()
+    page.mouse.up()
+    expect(page.locator(".muut-osiot-refused")).to_have_count(0)
+    page.clock.fast_forward("00:05")
+    assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
+    assert puts == []
+    assert hero_draft(live_app)["blocks"] is None
+    expect(block_row(page, "contact_label")).to_have_count(1)
+
+
+def test_empty_section_shows_drop_placeholder(page, expect, live_app):
+    """LLM-COP-120: once the last block leaves Vastaanottoajat, opening it
+    shows the dashed Pudota lohko tähän box in place of rows, and + Lisää
+    still adds. Plant: the placeholder keyed on `blocks === null` instead
+    of an empty row list."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    open_named_section(page, expect, "Vastaanottoajat")
+    placeholder = page.locator(".block-list .blocks-drop-placeholder")
+    expect(placeholder).to_have_count(0)
+    while page.locator(".block-list .block-row").count():
+        page.locator(".block-list .block-row .block-delete").first.click()
+    autosave_now(page)
+    assert section_draft(live_app, "vastaanottoajat")["blocks"] == []
+    open_named_section(page, expect, "Aloitusosio")
+    open_named_section(page, expect, "Vastaanottoajat")
+    expect(placeholder).to_have_text("Pudota lohko tähän")
+    assert computed(placeholder, "border-top-style") == "dashed"
+    assert computed(placeholder, "color") == "rgb(163, 64, 31)"
+    page.locator(".block-list .block-add").click()
+    page.locator(".block-menu .block-menu-type", has_text="Otsikko").click()
+    expect(placeholder).to_have_count(0)
+    expect(block_row(page, "heading")).to_have_count(1)
+    autosave_now(page)
+    assert section_draft(live_app, "vastaanottoajat")["blocks"] == [
+        {"type": "heading", "text": ""}
+    ]
+
+
+def test_long_list_scrolls_while_dragging(page, expect, live_app):
+    """LLM-COP-120: with 12+ rows, holding a dragged row near the panel's
+    bottom edge raises the panel's scrollTop, and the fade shows at its
+    foot. Plant: no edge auto-scroll."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    rows = page.locator(".block-list .block-row")
+    assert rows.count() >= 9
+    for _ in range(4):
+        add_after(page, "credentials", "Otsikko")
+    assert rows.count() >= 12
+    body = sisalto_body(page)
+    body.evaluate("b => { b.scrollTop = 0; }")
+    x = press_grip(page, "kicker")
+    box = body.bounding_box()
+    page.mouse.move(x, box["y"] + box["height"] - 10, steps=4)
+    start = body.evaluate("b => b.scrollTop")
+    for _ in range(6):
+        page.mouse.move(x, box["y"] + box["height"] - 8, steps=2)
+    assert body.evaluate("b => b.scrollTop") > start
+    expect(body).to_have_class(re.compile("block-autoscroll-down"))
+    assert computed(body, "position", "::after") == "sticky"
+    # Opaque at the foot: the chevron reads over the rows behind it.
+    assert "0.96" in computed(body, "background-image", "::after")
+    page.mouse.up()
+    expect(body).not_to_have_class(re.compile("block-autoscroll-down"))
+
+
+def test_saving_note_shows_while_a_write_is_on_the_wire(page, expect, live_app):
+    """LLM-COP-120's loading state: while a draft PUT is unanswered the
+    footer says Tallennetaan… with its dot; the answer replaces it with
+    Luonnos tallennettu. Plant: the note never shown."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    held = []
+    page.route("**/api/sections/*/draft", lambda route: held.append(route))
+    block_row(page, "subtitle").locator(".block-up").click()
+    page.click(".tallenna-button")
+    note = page.locator(".saving-note")
+    expect(note).to_be_visible()
+    expect(note).to_have_text("Tallennetaan…")
+    # inline-flex, blockified to flex as an item of the footer's flex row.
+    assert computed(note, "display") == "flex"
+    assert computed(note, "background-color", "::before") == "rgb(163, 64, 31)"
+    expect(page.locator(".draft-saved-note")).to_be_hidden()
+    for _ in range(50):
+        if held:
+            break
+        page.wait_for_timeout(20)
+    held[0].continue_()
+    expect(page.locator(".draft-saved-note")).to_be_visible()
+    expect(note).to_be_hidden()
+
+
+def test_drag_and_move_styles(page, expect, live_app):
+    """LLM-COP-120: the rules the drag and the Siirrä menu stand on, as the
+    browser computes them — the grip, the ghost, the held drag, the hidden
+    line over a section, the drop row's badge, the refused row's words, the
+    menu. Plants: each rule removed from edit.css."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    assert computed(page.locator(".block-list"), "position") == "relative"
+    grip = block_row(page, "subtitle").locator(".block-grip")
+    assert computed(grip, "cursor") == "grab"
+    assert computed(grip, "touch-action") == "none"
+    assert computed(grip, "border-top-style") == "solid"
+    added_link(page, expect, "Ajanvaraus")
+
+    x = press_grip(page, "link")
+    ghost = page.locator(".block-ghost")
+    assert computed(ghost, "position") == "fixed"
+    assert computed(ghost, "pointer-events") == "none"
+    assert computed(ghost, "display") == "flex"
+    assert computed(ghost.locator(".block-ghost-label"), "color") == "rgb(95, 108, 114)"
+    assert computed(ghost.locator(".block-ghost-refused-mark"), "display") == "none"
+    assert computed(page.locator("body"), "user-select") == "none"
+    assert computed(page.locator("body"), "cursor") == "grabbing"
+    head = block_row(page, "link").locator(".block-head")
+    assert computed(head, "visibility") == "hidden"
+    line = page.locator(".block-list .block-insert-line")
+    assert computed(line, "position") == "absolute"
+    assert computed(line, "background-color", "::before") == "rgb(163, 64, 31)"
+    target = drag_onto_section(page, x, "Palvelut")
+    expect(target).to_have_class(re.compile("muut-osiot-drop"))
+    assert computed(line, "display") == "none"
+    assert computed(target, "background-color") == "rgb(251, 239, 234)"
+    assert computed(target.locator(".muut-osiot-badge"), "display") == "none"
+    assert computed(target.locator(".muut-osiot-chevron"), "display") == "none"
+    page.keyboard.press("Escape")
+    expect(ghost).to_have_count(0)
+
+    x = press_grip(page, "contact_label")
+    target = drag_onto_section(page, x, "Palvelut")
+    expect(target).to_have_class(re.compile("muut-osiot-refused"))
+    assert computed(target, "flex-wrap") == "wrap"
+    note = target.locator(".muut-osiot-refused-note")
+    assert computed(note, "color") == "rgb(163, 64, 31)"
+    assert computed(note, "flex-basis") == "100%"
+    assert computed(note.locator(".muut-osiot-refused-mark"), "margin-right") != "0px"
+    assert computed(page.locator(".block-ghost .block-ghost-switch"), "font-weight") == "700"
+    page.keyboard.press("Escape")
+
+    block_row(page, "link").locator(".block-siirra").focus()
+    page.keyboard.press("Enter")
+    menu = page.locator(".block-move-menu")
+    assert computed(menu, "border-top-style") == "solid"
+    assert computed(menu.locator(".block-move-title"), "text-transform") == "uppercase"
+    target = menu.locator(".block-move-target").first
+    assert computed(target, "display") == "flex"
+    assert computed(target, "outline-style") == "solid"  # focused by the keyboard path
+    assert computed(menu.locator(".block-move-target").nth(1), "margin-top") != "0px"
+    assert computed(menu.locator(".block-move-name").first, "flex-grow") == "1"
+    assert computed(menu.locator(".block-move-badge").first, "color") == "rgb(95, 108, 114)"
+    assert computed(menu.locator(".block-move-note"), "color") == "rgb(95, 108, 114)"
+    assert computed(page.locator(".saving-note"), "display") == "none"
+
+
+def test_save_waits_for_a_move_in_flight(page, expect, live_app):
+    """LLM-COP-120: a save pressed while a move to another section is
+    unanswered is sent only after it, without the moved block — landing
+    first, it would put the block back in the hero. Plant: save() not held
+    behind the move."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    held = []
+    page.route("**/api/sections/drafts", lambda route: held.append(route))
+    puts = []
+    page.on("request", lambda r: puts.append(r) if r.method == "PUT" else None)
+    block_row(page, "link").locator(".block-siirra").click()
+    page.locator(".block-move-target", has_text="Palvelut").click()
+    for _ in range(50):
+        if held:
+            break
+        page.wait_for_timeout(20)
+    assert held, "the move's request was sent"
+    page.click(".tallenna-button")
+    assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
+    assert [r.url.endswith("/draft") for r in puts] == [False]
+    with page.expect_response("**/api/sections/*/draft") as saved:
+        held[0].continue_()
+    assert "link" not in stored_names(json.loads(saved.value.request.post_data)["blocks"])
+    assert "link" not in stored_names(hero_draft(live_app)["blocks"])
+    assert section_draft(live_app, "palvelut")["blocks"][-1]["type"] == "link"
+
+
+def hold_move_behind_a_save(page, to="Palvelut"):
+    """Siirrä the hero's Linkki to `to` while a save of the hero is held, so
+    the move waits for that save; the move's own request is held too.
+    Answers (release the save, the held move requests)."""
+    saves = []
+    page.route(
+        "**/api/sections/*/draft",
+        lambda route: route.continue_() if saves else saves.append(route),
+    )
+    moves = []
+    page.route("**/api/sections/drafts", lambda route: moves.append(route))
+    block_row(page, "link").locator("input[type=text]").first.fill("Varaa")
+    page.click(".tallenna-button")
+    for _ in range(250):
+        if saves:
+            break
+        page.wait_for_timeout(20)
+    assert saves
+    block_row(page, "link").locator(".block-siirra").click()
+    page.locator(".block-move-target", has_text=to).click()
+
+    def release_save():
+        with page.expect_response("**/api/sections/*/draft"):
+            saves[0].continue_()
+        for _ in range(250):
+            if moves:
+                break
+            page.wait_for_timeout(20)
+        assert moves, "the move's request was sent after the save"
+
+    return release_save, moves
+
+
+def hold_move(page, to="Palvelut"):
+    """Siirrä the hero's Linkki to `to`, with its one request held."""
+    held = []
+    page.route("**/api/sections/drafts", lambda route: held.append(route))
+    block_row(page, "link").locator(".block-siirra").click()
+    page.locator(".block-move-target", has_text=to).click()
+    for _ in range(250):
+        if held:
+            break
+        page.wait_for_timeout(20)
+    assert held, "the move's request was sent"
+    return held
+
+
+def link_count(app):
+    """In how many sections' stored drafts the added Linkki is."""
+    return sum(
+        "link" in stored_names(json.loads(row["draft"])["blocks"] or [])
+        for row in section_rows(app)
+    )
+
+
+def test_section_switch_waits_for_a_move(page, expect, live_app):
+    """LLM-COP-120 review: opening the move's destination while the move is
+    on the wire opens it only after the answer, from the stored list that
+    holds the block, so an edit there keeps it. Plant: openSection not
+    waiting for the move (the block ends in neither section)."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    held = hold_move(page)
+    muut_osiot_row(page, "Palvelut").click()
+    assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
+    expect(page.locator(".section-name")).to_have_text("Aloitusosio")
+    held[0].continue_()
+    expect(page.locator(".section-name")).to_have_text("Palvelut")
+    expect(block_row(page, "link")).to_have_count(1)
+    block_row(page, "services").locator(".block-down").click()
+    autosave_now(page)
+    assert stored_names(section_draft(live_app, "palvelut")["blocks"]) == [
+        "section_label", "more_label", "services", "link",
+    ]
+    assert link_count(live_app) == 1
+
+
+def test_switch_away_during_a_move_keeps_one_copy(page, expect, live_app):
+    """LLM-COP-120 review: leaving the hero while the move is on the wire
+    and coming back shows the hero without the block, and an edit there
+    does not write it back. Plant: openSection not waiting for the move
+    (the block lands in both sections)."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    held = hold_move(page)
+    muut_osiot_row(page, "Vastaanottoajat").click()
+    # The switch waits: opened now, the hero would come back from a stored
+    # copy that still holds the block.
+    assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
+    expect(page.locator(".section-name")).to_have_text("Aloitusosio")
+    held[0].continue_()
+    expect(page.locator(".section-name")).to_have_text("Vastaanottoajat")
+    open_named_section(page, expect, "Aloitusosio")
+    expect(block_row(page, "link")).to_have_count(0)
+    block_row(page, "subtitle").locator(".block-up").click()
+    autosave_now(page)
+    assert "link" not in stored_names(hero_draft(live_app)["blocks"])
+    assert link_count(live_app) == 1
+
+
+def test_second_move_waits_for_the_first(page, expect, live_app):
+    """LLM-COP-120 review: while a move waits for the autosave, its row is
+    inert, so no second Siirrä can send the block elsewhere — it lands in
+    one section. Plant: the moving row left editable (the row takes the
+    focus)."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    # Only the first save is held; any later one goes straight through.
+    held = []
+    page.route(
+        "**/api/sections/*/draft",
+        lambda route: route.continue_() if held else held.append(route),
+    )
+    block_row(page, "link").locator("input[type=text]").first.fill("Varaa")
+    page.click(".tallenna-button")
+    for _ in range(250):
+        if held:
+            break
+        page.wait_for_timeout(20)
+    assert held
+    block_row(page, "link").locator(".block-siirra").click()
+    page.locator(".block-move-target", has_text="Palvelut").click()
+    siirra = block_row(page, "link").locator(".block-siirra")
+    assert not siirra.evaluate("b => { b.focus(); return document.activeElement === b; }")
+    # A press that reaches it anyway (a script, an assistive tool) moves
+    # nothing more: the second move waits for the first and finds no block.
+    siirra.evaluate("b => b.click()")
+    second = page.locator(".block-move-target", has_text="Sijainti")
+    if second.count():
+        second.evaluate("b => b.click()")
+    with page.expect_response("**/api/sections/drafts") as moved:
+        held[0].continue_()
+    assert moved.value.status == 200
+    expect(block_row(page, "link")).to_have_count(0)
+    assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
+    assert link_count(live_app) == 1
+    assert section_draft(live_app, "palvelut")["blocks"][-1] == {
+        "type": "link", "text": "Varaa", "href": "",
+    }
+    assert section_draft(live_app, "sijainti")["blocks"] is None
+
+
+def test_julkaise_waits_for_a_move(page, expect, live_app):
+    """LLM-COP-120 review: Julkaise pressed while a move is on the wire
+    publishes after the answer, so the block goes public in its new
+    section. Plant: Julkaise not waiting for the move."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    release_save, held = hold_move_behind_a_save(page)
+    sent = []
+    page.on("request", lambda r: sent.append(r.url.rsplit("/", 1)[-1]) if r.method == "POST" else None)
+    page.click(".julkaise-button")
+    release_save()
+    assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
+    assert "publish" not in sent
+    with page.expect_response("**/api/publish"):
+        held[0].continue_()
+    palvelut = next(r for r in section_rows(live_app) if r["kind"] == "palvelut")
+    assert stored_names(json.loads(palvelut["published"])["blocks"])[-1] == "link"
+    assert "link" not in stored_names(json.loads(hero_row(live_app)["published"])["blocks"])
+
+
+def test_leaving_waits_for_a_move(page, expect, live_app):
+    """LLM-COP-120 review: a press in the admin strip while a move is on
+    the wire leaves only after the answer. Plant: leaveAfterSave not
+    waiting for the move."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    release_save, held = hold_move_behind_a_save(page)
+    page.locator(".admin-nav a", has_text="Osiot").click()
+    release_save()
+    assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
+    assert page.url.endswith("/muokkaa")
+    held[0].continue_()
+    page.wait_for_url(f"{live_app.base_url}/muokkaa/osiot")
+    assert link_count(live_app) == 1
+
+
+def test_save_after_a_failed_move_still_saves(page, expect, live_app):
+    """LLM-COP-120 review: a save pressed while a move is on the wire still
+    goes when the move's request fails with no answer. Plant (both guards
+    at once, since either alone keeps this green): the chained save run
+    only on success, and the failed move request not caught."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    held = hold_move(page)
+    block_row(page, "subtitle").locator(".block-up").click()
+    page.click(".tallenna-button")
+    with page.expect_response("**/api/sections/*/draft") as saved:
+        held[0].abort()
+    assert saved.value.status == 200
+    assert stored_names(hero_draft(live_app)["blocks"])[:3] == ["kicker", "subtitle", "title"]
+    assert link_count(live_app) == 1
+    expect(block_row(page, "link")).to_have_count(1)
+
+
+def test_drop_over_the_footer_moves_nothing(page, expect, live_app):
+    """LLM-COP-120 review: a Muut osiot row scrolled under the footer is not
+    a drop target — released over the footer, the drag writes nothing.
+    Plant: sectionAt hit-testing rows outside the panel's visible area."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    body = sisalto_body(page)
+    x = press_grip(page, "link")
+    box = body.bounding_box()
+    bottom = box["y"] + box["height"]
+    row = page.locator(".muut-osiot-list li").first
+    for _ in range(300):
+        if row.bounding_box()["y"] < bottom + 20:
+            break
+        page.mouse.move(x, bottom - 6, steps=1)
+    under = row.bounding_box()
+    y = max(under["y"] + under["height"] / 2, bottom + 8)
+    assert y > bottom
+    page.mouse.move(x, y, steps=2)
+    expect(page.locator(".muut-osiot-drop")).to_have_count(0)
+    puts = []
+    page.on("request", lambda r: puts.append(r.url) if r.method == "PUT" else None)
+    page.mouse.up()
+    assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
+    assert not any(u.endswith("/api/sections/drafts") for u in puts)
+    assert link_count(live_app) == 1
+
+
+def test_ulkoasu_write_waits_for_a_move_into_the_hero(page, expect, live_app):
+    """LLM-COP-120 review: a style chosen while a block is on its way into
+    the hero from another section is written after the move, onto the hero
+    that holds the block. Plant: setHeroValue not waiting for the move."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    open_named_section(page, expect, "Palvelut")
+    add_after(page, "more_label", "Linkki")
+    block_row(page, "link").locator("input[type=text]").first.fill("Ajanvaraus")
+    autosave_now(page)
+    release_save, held = hold_move_behind_a_save(page, to="Aloitusosio")
+    page.click('.panel-tab[data-tab="ulkoasu"]')
+    hero_puts = []
+    hero_id = hero_row(live_app)["id"]
+    page.on(
+        "request",
+        lambda r: hero_puts.append(r.url)
+        if r.method == "PUT" and r.url.endswith(f"/api/sections/{hero_id}/draft")
+        else None,
+    )
+    page.click('.tyyli-option[data-style="v1"]')
+    release_save()
+    assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
+    assert hero_puts == []
+    with page.expect_response(f"**/api/sections/{hero_id}/draft"):
+        held[0].continue_()
+    hero = hero_draft(live_app)
+    assert hero["style"] == "v1"
+    assert stored_names(hero["blocks"])[-1] == "link"
+    assert link_count(live_app) == 1
+
+
+def wait_for(page, items):
+    for _ in range(250):
+        if items:
+            return
+        page.wait_for_timeout(20)
+    raise AssertionError("nothing arrived")
+
+
+def test_julkaise_waits_for_the_save_a_move_held_back(page, expect, live_app):
+    """LLM-COP-120 review 2 (r2_c): a hero edit saved while the move is on
+    the wire, then Julkaise: the publish waits for that save too, so the
+    page goes public in the order the owner left it. Plant: writesSettled
+    waiting for the move only."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    held = hold_move(page)
+    block_row(page, "subtitle").locator(".block-up").click()
+    page.click(".tallenna-button")
+    saves = []
+    page.route("**/api/sections/*/draft", lambda route: saves.append(route))
+    posts = []
+    page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
+    page.click(".julkaise-button")
+    held[0].continue_()
+    wait_for(page, saves)
+    assert page.evaluate("() => fetch('/muokkaa/esikatselu').then(r => r.status)") == 200
+    assert not any(u.endswith("/api/publish") for u in posts)
+    with page.expect_response("**/api/publish"):
+        saves[0].continue_()
+    published = stored_names(json.loads(hero_row(live_app)["published"])["blocks"])
+    assert published == stored_names(hero_draft(live_app)["blocks"])
+    assert published[:3] == ["kicker", "subtitle", "title"]
+    assert "link" not in published
+
+
+def test_leaving_waits_for_the_save_a_move_held_back(page, expect, live_app):
+    """LLM-COP-120 review 2 (r2_d): a hero edit saved while the move is on
+    the wire, then Osiot in the admin strip: the page leaves once both have
+    landed, instead of doing nothing. Plant: writesSettled waiting for the
+    move only."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    held = hold_move(page)
+    block_row(page, "subtitle").locator(".block-up").click()
+    page.click(".tallenna-button")
+    page.locator(".admin-nav a", has_text="Osiot").click()
+    held[0].continue_()
+    page.wait_for_url(f"{live_app.base_url}/muokkaa/osiot")
+    assert stored_names(hero_draft(live_app)["blocks"])[:3] == ["kicker", "subtitle", "title"]
+    assert link_count(live_app) == 1
+
+
+def test_moving_block_takes_no_edit_until_the_answer(page, expect, live_app):
+    """LLM-COP-120 review 2 (r2_e): while its move is on the wire the
+    block's row is dimmed and inert, so nothing can be typed into a copy
+    that is about to leave; a refused move gives the row back editable.
+    Plant: the moving row left editable (the row takes the focus)."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    held = hold_move(page)
+    row = block_row(page, "link")
+    expect(row).to_have_class(re.compile("block-row-moving"))
+    assert computed(row, "opacity") == "0.55"
+    field = row.locator("input[type=text]").first
+    assert not field.evaluate("i => { i.focus(); return document.activeElement === i; }")
+    with page.expect_response("**/api/sections/drafts"):
+        held[0].continue_()
+    expect(block_row(page, "link")).to_have_count(0)
+    assert section_draft(live_app, "palvelut")["blocks"][-1]["text"] == "Ajanvaraus"
+    assert link_count(live_app) == 1
+
+    # Refused: the row comes back, editable.
+    open_named_section(page, expect, "Palvelut")
+    page.unroute("**/api/sections/drafts")
+    page.route("**/api/sections/drafts", lambda route: route.abort())
+    block_row(page, "link").locator(".block-siirra").click()
+    page.locator(".block-move-target", has_text="Sijainti").click()
+    expect(page.locator(".save-failed-note")).to_be_visible()
+    back = block_row(page, "link")
+    expect(back).not_to_have_class(re.compile("block-row-moving"))
+    back.locator("input[type=text]").first.fill("Muutettu")
+    autosave_now(page)
+    assert section_draft(live_app, "palvelut")["blocks"][-1]["text"] == "Muutettu"
+
+
+def type_into_subtitle(page):
+    field = block_row(page, "subtitle").locator("input[type=text]").first
+    field.click()
+    page.keyboard.press("End")
+    page.keyboard.type("A")
+    return field
+
+
+def test_refused_move_keeps_the_focus_in_another_row(page, expect, live_app):
+    """LLM-COP-120 review 3 (r3_a): typing in another row while a move is
+    on the wire goes on into the same field after the refusal redraws the
+    list. Plant: the focus not put back after a redraw."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    held = hold_move(page)
+    field = type_into_subtitle(page)
+    held[0].abort()
+    expect(page.locator(".save-failed-note")).to_be_visible()
+    expect(block_row(page, "link")).not_to_have_class(re.compile("block-row-moving"))
+    page.keyboard.type("BC")
+    assert field.input_value().endswith("ABC")
+    assert field.evaluate("i => document.activeElement === i")
+
+
+def test_successful_move_keeps_the_focus_in_another_row(page, expect, live_app):
+    """LLM-COP-120 review 3 (r3_b): typing in another row while a move is
+    on the wire goes on into the same field, at the same caret, after the
+    answer redraws the list without the moved block. Plant: the focus not
+    put back after a redraw."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    held = hold_move(page)
+    field = type_into_subtitle(page)
+    page.keyboard.press("Home")
+    with page.expect_response("**/api/sections/drafts"):
+        held[0].continue_()
+    expect(block_row(page, "link")).to_have_count(0)
+    page.keyboard.type("BC")
+    value = field.input_value()
+    assert value.startswith("BC") and value.endswith("A"), value
+    autosave_now(page)
+    assert hero_draft(live_app)["subtitle"] == value
+
+
+def test_successful_move_keeps_the_caret_in_a_rich_text_field(page, expect, live_app):
+    """LLM-COP-120 review 4 (r4_a): typing at the end of a Teksti block's
+    rich-text field while a move is on the wire goes on at the same place
+    after the answer redraws the list. Plant: the rich-text caret not put
+    back (the focus lands at the field's start)."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    add_after(page, "link", "Teksti")
+    editor = block_row(page, "text").locator(".rich-editor")
+    editor.click()
+    page.keyboard.type("Hello world")
+    autosave_now(page)
+    held = hold_move(page)
+    editor.click()
+    page.keyboard.press("End")
+    page.keyboard.type("X")
+    with page.expect_response("**/api/sections/drafts"):
+        held[0].continue_()
+    expect(block_row(page, "link")).to_have_count(0)
+    page.keyboard.type("YZ")
+    assert block_row(page, "text").locator(".rich-editor").inner_text().strip() == "Hello worldXYZ"
+
+
+def rich_text_row(page, expect, live_app, keys):
+    """A Teksti block under an added Linkki, its field typed by `keys` and
+    saved; answers the field."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    added_link(page, expect, "Ajanvaraus")
+    add_after(page, "link", "Teksti")
+    editor = block_row(page, "text").locator(".rich-editor")
+    editor.click()
+    keys()
+    autosave_now(page)
+    return editor
+
+
+def test_move_keeps_a_rich_text_caret_at_the_start_of_a_line(page, expect, live_app):
+    """LLM-COP-120 review 5 (r5_d): a caret at the start of the second line
+    of a rich-text field stays there across the move's redraw. Plant: a
+    line break counted as no character (the caret lands at the end of the
+    line above)."""
+    def keys():
+        page.keyboard.type("ab")
+        page.keyboard.press("Enter")
+        page.keyboard.type("cd")
+
+    editor = rich_text_row(page, expect, live_app, keys)
+    held = hold_move(page)
+    editor.click()
+    page.keyboard.press("Control+End")
+    page.keyboard.press("Home")
+    with page.expect_response("**/api/sections/drafts"):
+        held[0].continue_()
+    expect(block_row(page, "link")).to_have_count(0)
+    page.keyboard.type("X")
+    assert block_row(page, "text").locator(".rich-editor").inner_text().split() == ["ab", "Xcd"]
+
+
+def test_move_keeps_a_rich_text_caret_on_an_empty_new_line(page, expect, live_app):
+    """LLM-COP-120 review 5 (r5_e): a caret on the empty line Enter just
+    opened stays there across the move's redraw. Plant: a line break
+    counted as no character."""
+    def keys():
+        page.keyboard.type("ab")
+
+    editor = rich_text_row(page, expect, live_app, keys)
+    held = hold_move(page)
+    editor.click()
+    page.keyboard.press("End")
+    page.keyboard.press("Enter")
+    with page.expect_response("**/api/sections/drafts"):
+        held[0].continue_()
+    expect(block_row(page, "link")).to_have_count(0)
+    page.keyboard.type("X")
+    assert block_row(page, "text").locator(".rich-editor").inner_text().split() == ["ab", "X"]
 
 
 def test_picture_block_upload_stores_its_reference(page, expect, live_app):

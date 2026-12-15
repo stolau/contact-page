@@ -187,3 +187,90 @@ test("addressUnset is a link or an address target with an empty href, nothing el
   assert.strictEqual(addressUnset({ type: "button", target: "phone", href: "" }), false);
   assert.strictEqual(addressUnset({ type: "heading", text: "" }), false);
 });
+
+/* ---- LLM-COP-120: the drag's move and the move between sections ---- */
+
+const LABELLED = {
+  tietoa: ["section_label", "nostolause", "leipäteksti", "facts"],
+  palvelut: ["section_label", "services"]
+};
+
+test("moveTo keeps every block once, for every from/to pair (LLM-COP-120)", () => {
+  const { moveTo } = panel();
+  const names = ["a", "b", "c", "d", "e"];
+  for (let from = 0; from < names.length; from++) {
+    for (let to = 0; to <= names.length; to++) {
+      const blocks = fields(names);
+      moveTo(blocks, from, to);
+      const got = blocks.map((b) => b.name);
+      assert.deepStrictEqual([...got].sort(), names, `${from} -> ${to} is a permutation`);
+      // `to` is the gap before the block now at `to`, counted before the
+      // block is taken out: it lands just before that block, or last.
+      const expected = names.slice();
+      const [moved] = expected.splice(from, 1);
+      const before = to < names.length ? names[to] : null;
+      const at = before === null || before === moved
+        ? (before === null ? expected.length : from)
+        : expected.indexOf(before);
+      expected.splice(at, 0, moved);
+      assert.deepStrictEqual(got, expected, `${from} -> ${to}`);
+    }
+  }
+});
+
+test("moveTo never moves or passes the pinned label", () => {
+  const { moveTo } = panel();
+  const order = LABELLED.tietoa;
+  // The label itself does not move.
+  let blocks = fields(order);
+  moveTo(blocks, 0, 3);
+  assert.deepStrictEqual(blocks.map((b) => b.name), order);
+  // Nothing lands above it: a drop at 0 lands right under it.
+  blocks = fields(order);
+  moveTo(blocks, 2, 0);
+  assert.deepStrictEqual(blocks.map((b) => b.name), [
+    "section_label", "leipäteksti", "nostolause", "facts"
+  ]);
+  blocks = fields(order);
+  moveTo(blocks, 3, 1);
+  assert.deepStrictEqual(blocks.map((b) => b.name), [
+    "section_label", "facts", "nostolause", "leipäteksti"
+  ]);
+});
+
+test("takeOut refuses a field block, and an untouched section stays null", () => {
+  const { takeOut } = panel();
+  const stored = { blocks: fields(LABELLED.tietoa) };
+  assert.strictEqual(takeOut("tietoa", stored, 1, LABELLED), null);
+  assert.deepStrictEqual(plain(stored.blocks), fields(LABELLED.tietoa), "no change");
+  const untouched = { nostolause: "Lause", blocks: null };
+  assert.strictEqual(takeOut("tietoa", untouched, 1, LABELLED), null);
+  assert.strictEqual(untouched.blocks, null, "a refused move materializes nothing");
+});
+
+test("takeOut takes an added block and keeps every other one", () => {
+  const { takeOut } = panel();
+  const phone = { type: "phone", text: "040" };
+  const payload = { blocks: [...fields(["section_label", "nostolause"]), phone] };
+  assert.strictEqual(takeOut("tietoa", payload, 2, LABELLED), phone);
+  assert.deepStrictEqual(plain(payload.blocks), fields(["section_label", "nostolause"]));
+});
+
+test("a move into an untouched section materializes it from DEFAULT_ORDER plus the block", () => {
+  const { putIn } = panel();
+  const link = { type: "link", text: "Ajanvaraus", href: "" };
+  const untouched = { services: [], blocks: null };
+  putIn("palvelut", untouched, link, LABELLED);
+  assert.deepStrictEqual(plain(untouched), {
+    services: [],
+    blocks: [...fields(LABELLED.palvelut), { type: "link", text: "Ajanvaraus", href: "" }]
+  }, "the block lands last, after the kind's defaults, and nothing else changes");
+  // A list the section already has keeps every block; the new one is last.
+  const owned = { blocks: [{ type: "heading", text: "Oma" }] };
+  putIn("palvelut", owned, link, LABELLED);
+  assert.deepStrictEqual(plain(owned.blocks).map((b) => b.type), ["heading", "link"]);
+  // A field block never lands in another kind's list.
+  const other = { blocks: null };
+  assert.strictEqual(putIn("palvelut", other, { type: "field", name: "facts" }, LABELLED), null);
+  assert.strictEqual(other.blocks, null);
+});
