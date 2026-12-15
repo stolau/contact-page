@@ -3097,7 +3097,8 @@ def test_alignment_drawn_per_device(browser, live_app, look):
     Planted defects this catches: the Oikea button-row rule losing to
     `.hero .blocks .cta-row` / `.v2-hero-card .v2-block-cta-row` (its
     selector written without the section prefix); a fact card inheriting
-    the choice (its own `text-align: left` removed)."""
+    the choice (its own `text-align: left` removed); the Vasen margins rule
+    dropped (a blocks hero's rule line stays centred)."""
     ingress_pc, ingress_phone, text_box, row, blocks_row, fact = LOOKS[look]
     edit_published_payload(live_app, "hero", lambda p: p.update(style=look))
 
@@ -3122,6 +3123,16 @@ def test_alignment_drawn_per_device(browser, live_app, look):
     )
     assert ask("", 1440, blocks_row, "justify-content") == "center"
     assert ask("right", 1440, blocks_row, "justify-content") == "flex-end"
+    if look == "v2":
+        # A blocks hero's rule line is centred by its own margins; Vasen
+        # takes it to the column's left edge.
+        edit_published_payload(live_app, "hero", lambda p: p.update(text_align="left"))
+        context, view = aligned_page(browser, live_app, 1440)
+        try:
+            assert_at_edge(box(view, ".v2-blocks .v2-hero-rule"),
+                           box(view, ".v2-hero-card .v2-blocks"), "left", "rule")
+        finally:
+            context.close()
 
 
 EDGES = {"left": "left", "center": "center", "right": "right", "justify": "left"}
