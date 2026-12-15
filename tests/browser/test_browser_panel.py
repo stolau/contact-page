@@ -14,6 +14,8 @@ fires by accident, and advanced explicitly where a timer is the subject.
 import json
 import re
 
+import pytest
+
 from app import db as database
 from app.images import MESSAGES
 from app.seed import SEED_SECTIONS
@@ -24,7 +26,7 @@ from tests.browser.conftest import (
     png_bytes,
     set_hero_draft_style,
 )
-from tests.conftest import assert_absent_from_app, section_rows
+from tests.conftest import assert_absent_from_app, edit_published_payload, section_rows
 
 # Any instant; only its stillness matters.
 FROZEN = "2026-01-01T09:00:00"
@@ -2993,3 +2995,120 @@ def test_enter_in_the_only_text_box_keeps_the_edit(page, expect, live_app):
     draft = section_draft(live_app, "sijainti")
     assert draft["image_alt"] == "Vastaanoton ovi"
     assert stored_names(draft["blocks"]) == []
+
+
+# --- LLM-COP-129: the section's text alignment -------------------------------
+
+
+ALIGN_LABELS = ["Oletus", "Vasen", "Keskitetty", "Oikea", "Tasattu"]
+
+
+def align_option(page, value):
+    return page.locator(f'.tasaus-row .tasaus-option[data-align="{value}"]')
+
+
+def test_alignment_row_marks_and_saves(page, expect, live_app):
+    """The Tekstin tasaus row, on Perus (the seed's style): shown for every
+    kind with its five choices in order and Oletus marked, ENABLED while
+    both layout rows are disabled; a press on Tasattu marks it alone, writes
+    `text_align: "justify"` into the OPEN section's draft at once, and the
+    preview reloads with that section justified.
+
+    Planted defect this catches: the row disabled on Perus, by copying
+    refreshLayoutRows' `option.disabled = perus`."""
+    page.goto(f"{live_app.base_url}/muokkaa")
+    freeze_clock(page)
+    row = page.locator(".tasaus-row")
+    options = row.locator(".tasaus-option")
+    names = [page.locator(".section-name").inner_text()] + [
+        name.strip() for name in page.locator(".muut-osiot-name").all_inner_texts()
+    ]
+    assert len(names) == 6, names
+    for name in names:
+        if page.locator(".section-name").inner_text() != name:
+            open_named_section(page, expect, name)
+        expect(row).to_be_visible()
+        assert computed(row, "display") == "flex"
+        expect(row.locator(".tasaus-text")).to_have_text("Tekstin tasaus")
+        expect(options).to_have_text(ALIGN_LABELS)
+        expect(align_option(page, "")).to_have_class(re.compile(r"\bactive\b"))
+        for index in range(5):
+            expect(options.nth(index)).to_be_enabled()
+
+    open_named_section(page, expect, "Tietoa minusta")
+    expect(page.locator(".asettelu-option").first).to_be_disabled()
+    with page.expect_response("**/api/sections/*/draft") as written:
+        align_option(page, "justify").click()
+    tietoa_id = next(r["id"] for r in section_rows(live_app) if r["kind"] == "tietoa")
+    assert written.value.url.endswith(f"/api/sections/{tietoa_id}/draft")
+    assert section_draft(live_app, "tietoa")["text_align"] == "justify"
+    assert hero_draft(live_app)["text_align"] == ""
+    expect(row.locator(".tasaus-option.active")).to_have_count(1)
+    expect(align_option(page, "justify")).to_have_class(re.compile(r"\bactive\b"))
+    # The filled mark is the accepted design's, and its ground is new.
+    assert computed(align_option(page, "justify"), "background-color") == "rgb(34, 51, 59)"
+    assert computed(align_option(page, "justify"), "color") == "rgb(255, 255, 255)"
+
+    band = page.frame_locator(".preview").locator("#tietoa")
+    expect(band).to_have_class(re.compile(r"\balign-justify\b"))
+    assert computed(band.locator(".about-body"), "text-align") == "justify"
+
+
+def aligned_page(browser, live_app, width, height=900):
+    context = browser.new_context(viewport={"width": width, "height": height})
+    view = context.new_page()
+    view.goto(f"{live_app.base_url}/")
+    return context, view
+
+
+BUTTON_BLOCKS = [
+    {"type": "button", "text": "Varaa aika", "target": "contact", "href": ""},
+    {"type": "button", "text": "Lue lisää", "target": "url", "href": "https://example.fi/"},
+]
+# Per look: the hero's ingress (PC, phone), its card or section, its
+# built-in button row, a blocks hero's button row, a fact card.
+LOOKS = {
+    "v1": (".hero .intro.desktop-only", ".hero .intro.phone-only", ".hero",
+           ".hero > .cta-row", ".hero .blocks .cta-row", ".hero .fact-card"),
+    "v2": (".v2-hero-intro.desktop-only", ".v2-hero-intro.phone-only",
+           ".v2-hero-card", ".v2-hero-card > .v2-cta-row",
+           ".v2-hero-card .v2-block-cta-row", ".v2-hero-card .fact-card"),
+}
+
+
+@pytest.mark.parametrize("look", ["v1", "v2"])
+def test_alignment_drawn_per_device(browser, live_app, look):
+    """The hero's choice as the browser computes it, at 1440 and at 390.
+    Tasattu: the ingress justified on a PC and set left on a phone.
+    Keskitetty: the text centred on a phone too (Kuvallinen's phone card is
+    left under Oletus). Oikea: the built-in button row and a blocks hero's
+    row both at the right edge, and a fact card's text still left.
+
+    Planted defects this catches: the Oikea button-row rule losing to
+    `.hero .blocks .cta-row` / `.v2-hero-card .v2-block-cta-row` (its
+    selector written without the section prefix); a fact card inheriting
+    the choice (its own `text-align: left` removed)."""
+    ingress_pc, ingress_phone, text_box, row, blocks_row, fact = LOOKS[look]
+    edit_published_payload(live_app, "hero", lambda p: p.update(style=look))
+
+    def ask(value, width, selector, prop):
+        edit_published_payload(live_app, "hero", lambda p: p.update(text_align=value))
+        context, view = aligned_page(browser, live_app, width)
+        try:
+            return computed(view.locator(selector).first, prop)
+        finally:
+            context.close()
+
+    assert ask("", 390, text_box, "text-align") == ("center" if look == "v1" else "left")
+    assert ask("justify", 1440, ingress_pc, "text-align") == "justify"
+    assert ask("justify", 390, ingress_phone, "text-align") == "left"
+    assert ask("center", 390, text_box, "text-align") == "center"
+    assert ask("right", 1440, row, "justify-content") == "flex-end"
+    assert ask("right", 1440, fact, "text-align") == "left"
+
+    edit_published_payload(
+        live_app, "hero",
+        lambda p: p.update(blocks=[{"type": "field", "name": "title"}] + BUTTON_BLOCKS),
+    )
+    assert ask("", 1440, blocks_row, "justify-content") == "center"
+    assert ask("right", 1440, blocks_row, "justify-content") == "flex-end"
