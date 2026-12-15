@@ -445,7 +445,7 @@ def test_added_block_moves_to_other_section_in_one_request(page, expect, live_ap
     ]
     assert stored["palvelut"]["blocks"][-1] == {"type": "phone", "text": "040 123 4567"}
     assert stored_names(stored["palvelut"]["blocks"])[:-1] == [
-        "section_label", "services", "more_label",
+        "section_label", "image", "services", "more_label",
     ]
     expect(band(page, "palvelut").locator(".block-phone")).to_have_count(1)
     expect(band(page, "tietoa").locator(".block-phone")).to_have_count(0)
@@ -778,8 +778,9 @@ def test_untouched_list_moves_on_the_page(page, expect, live_app):
     with page.expect_navigation():
         page.mouse.up()
     assert paths(writes) == [("PUT", f"api/sections/{ids['palvelut']}/draft")]
+    # The picture keeps its slot after the label (LLM-COP-154).
     assert stored_names(drafts_by_kind(live_app)["palvelut"]["blocks"]) == [
-        "section_label", "more_label", "services",
+        "section_label", "image", "more_label", "services",
     ]
     order = band(page, "palvelut").locator("[data-block]").evaluate_all(
         "nodes => nodes.map(node => node.className)"

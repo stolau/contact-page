@@ -966,8 +966,9 @@ def test_untouched_list_moves_on_the_page_on_v2(v2_page, expect, live_app):
     with v2_page.expect_navigation():
         v2_page.mouse.up()
     assert [(m, p) for m, p, _ in writes] == [("PUT", f"api/sections/{ids['palvelut']}/draft")]
+    # The picture keeps its slot after the label (LLM-COP-154).
     assert stored_names(drafts_by_kind(live_app)["palvelut"]["blocks"]) == [
-        "section_label", "more_label", "services",
+        "section_label", "image", "more_label", "services",
     ]
 
 

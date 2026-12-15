@@ -1609,17 +1609,18 @@ def test_panel_delete_removes_element_from_preview(page, expect, live_app):
 def test_panel_add_phone_block_at_position(page, expect, live_app):
     """LLM-COP-107: + Lisää under the hero title, Puhelin, a number; the
     stored list has the phone at index 2 and the preview draws it between
-    the title and the subtitle. Plant: insert appending at the end."""
+    the title and the subtitle. Plant: insert appending at the end. The
+    portrait is first since LLM-COP-154, so the phone is at index 3."""
     page.goto(f"{live_app.base_url}/muokkaa")
     freeze_clock(page)
     add_after(page, "title", "Puhelin")
     phone = block_row(page, "phone")
-    expect(phone).to_have_attribute("data-index", "2")
+    expect(phone).to_have_attribute("data-index", "3")
     phone.locator("input[type=text]").fill("040 123 4567")
     autosave_now(page)
     blocks = hero_draft(live_app)["blocks"]
-    assert blocks[2] == {"type": "phone", "text": "040 123 4567"}
-    assert stored_names(blocks)[:4] == ["kicker", "title", "phone", "subtitle"]
+    assert blocks[3] == {"type": "phone", "text": "040 123 4567"}
+    assert stored_names(blocks)[:5] == ["portrait", "kicker", "title", "phone", "subtitle"]
     preview = page.frame_locator(".preview")
     expect(preview.locator(".block-phone")).to_contain_text("040 123 4567")
     order = preview.locator("body").evaluate(
@@ -1637,10 +1638,12 @@ def test_panel_add_phone_block_at_position(page, expect, live_app):
 def test_panel_move_up_down(page, expect, live_app):
     """LLM-COP-107: Ylös on the last row moves it above its neighbour in the
     store and the preview; Ylös on the first row and Alas on the last are
-    disabled. Plant: the move button left enabled at the edge."""
+    disabled. Plant: the move button left enabled at the edge. The first
+    row is the portrait's since LLM-COP-154."""
     page.goto(f"{live_app.base_url}/muokkaa")
     freeze_clock(page)
-    expect(block_row(page, "kicker").locator(".block-up")).to_be_disabled()
+    expect(block_row(page, "portrait").locator(".block-up")).to_be_disabled()
+    expect(block_row(page, "kicker").locator(".block-up")).to_be_enabled()
     expect(block_row(page, "credentials").locator(".block-down")).to_be_disabled()
     expect(block_row(page, "credentials").locator(".block-up")).to_be_enabled()
     block_row(page, "credentials").locator(".block-up").click()
@@ -1707,7 +1710,7 @@ def test_panel_button_target_section(page, expect, live_app):
     row.locator(".block-section-select").select_option(label="Vastaanottoajat")
     autosave_now(page)
     blocks = hero_draft(live_app)["blocks"]
-    assert blocks[2] == {
+    assert blocks[3] == {
         "type": "button", "text": "Ajat", "target": "section", "href": "vastaanottoajat",
     }
     expect(page.frame_locator(".preview").locator("a.block-button")).to_have_attribute(
@@ -1819,7 +1822,7 @@ def test_untouched_section_saves_nothing(page, expect, live_app):
     block_row(page, "kicker").locator(".block-down").click()
     expect(note).to_have_count(0)
     autosave_now(page)
-    assert stored_names(hero_draft(live_app)["blocks"])[:2] == ["title", "kicker"]
+    assert stored_names(hero_draft(live_app)["blocks"])[:3] == ["portrait", "title", "kicker"]
 
 
 def test_wizard_has_no_block_rows(page, expect, live_app):
@@ -1856,7 +1859,7 @@ def test_inserted_link_without_address_saves_quietly(page, expect, live_app):
     expect(link).not_to_have_class(re.compile("block-row-error"))
     response = autosave_now(page)
     assert response.status == 200
-    assert hero_draft(live_app)["blocks"][2] == {
+    assert hero_draft(live_app)["blocks"][3] == {
         "type": "link", "text": "Ajanvaraus", "href": "",
     }
     expect(link).not_to_have_class(re.compile("block-row-error"))
@@ -1878,7 +1881,7 @@ def test_inserted_link_without_address_saves_quietly(page, expect, live_app):
     expect(button.locator(".block-hint")).to_have_text("lisää osoite")
     response = autosave_now(page)
     assert response.status == 200
-    assert hero_draft(live_app)["blocks"][3] == {
+    assert hero_draft(live_app)["blocks"][4] == {
         "type": "button", "text": "Ajat", "target": "section", "href": "",
     }
     expect(page.locator(".save-failed-note")).to_be_hidden()
@@ -1899,7 +1902,7 @@ def test_server_refusal_marks_the_block(page, expect, live_app):
     row.locator("input[placeholder='nimi@esimerkki.fi']").fill("ei-osoite")
     response = autosave_now(page)
     assert response.status == 400
-    assert response.json()["errors"]["blocks"].startswith("lohko 3:")
+    assert response.json()["errors"]["blocks"].startswith("lohko 4:")
     expect(row).to_have_class(re.compile("block-row-error"))
     expect(row.locator(".block-error-text")).to_have_text(
         re.compile(r"^Palvelin hylkäsi lohkon: .+\.$")
@@ -2062,15 +2065,20 @@ def test_drag_reorders_and_autosaves(page, expect, live_app):
 
     response = autosave_now(page)
     assert response.request.method == "PUT"
-    assert stored_names(json.loads(response.request.post_data)["blocks"])[:3] == [
-        "subtitle", "kicker", "title",
+    # The portrait stays first (LLM-COP-154): the drop was above the kicker.
+    assert stored_names(json.loads(response.request.post_data)["blocks"])[:4] == [
+        "portrait", "subtitle", "kicker", "title",
     ]
-    assert stored_names(hero_draft(live_app)["blocks"])[:3] == ["subtitle", "kicker", "title"]
+    assert stored_names(hero_draft(live_app)["blocks"])[:4] == [
+        "portrait", "subtitle", "kicker", "title",
+    ]
 
     block_row(page, "kicker").locator(".block-up").click()
     block_row(page, "title").locator(".block-up").click()
     autosave_now(page)
-    assert stored_names(hero_draft(live_app)["blocks"])[:3] == ["kicker", "title", "subtitle"]
+    assert stored_names(hero_draft(live_app)["blocks"])[:4] == [
+        "portrait", "kicker", "title", "subtitle",
+    ]
 
 
 def test_drop_on_other_section_writes_both_in_one_request(page, expect, live_app):
@@ -2108,7 +2116,7 @@ def test_drop_on_other_section_writes_both_in_one_request(page, expect, live_app
 
     assert "link" not in stored_names(hero_draft(live_app)["blocks"])
     blocks = section_draft(live_app, "palvelut")["blocks"]
-    assert stored_names(blocks) == ["section_label", "services", "more_label", "link"]
+    assert stored_names(blocks) == ["section_label", "image", "services", "more_label", "link"]
     assert blocks[-1] == {"type": "link", "text": "Ajanvaraus", "href": ""}
     expect(block_row(page, "link")).to_have_count(0)
     expect(muut_osiot_row(page, "Palvelut").locator(".muut-osiot-badge")).to_have_text("Luonnos")
@@ -2491,7 +2499,7 @@ def test_section_switch_waits_for_a_move(page, expect, live_app):
     block_row(page, "services").locator(".block-down").click()
     autosave_now(page)
     assert stored_names(section_draft(live_app, "palvelut")["blocks"]) == [
-        "section_label", "more_label", "services", "link",
+        "section_label", "image", "more_label", "services", "link",
     ]
     assert link_count(live_app) == 1
 
@@ -2615,7 +2623,7 @@ def test_save_after_a_failed_move_still_saves(page, expect, live_app):
     with page.expect_response("**/api/sections/*/draft") as saved:
         held[0].abort()
     assert saved.value.status == 200
-    assert stored_names(hero_draft(live_app)["blocks"])[:3] == ["kicker", "subtitle", "title"]
+    assert stored_names(hero_draft(live_app)["blocks"])[:4] == ["portrait", "kicker", "subtitle", "title"]
     assert link_count(live_app) == 1
     expect(block_row(page, "link")).to_have_count(1)
 
@@ -2713,7 +2721,7 @@ def test_julkaise_waits_for_the_save_a_move_held_back(page, expect, live_app):
         saves[0].continue_()
     published = stored_names(json.loads(hero_row(live_app)["published"])["blocks"])
     assert published == stored_names(hero_draft(live_app)["blocks"])
-    assert published[:3] == ["kicker", "subtitle", "title"]
+    assert published[:4] == ["portrait", "kicker", "subtitle", "title"]
     assert "link" not in published
 
 
@@ -2731,7 +2739,7 @@ def test_leaving_waits_for_the_save_a_move_held_back(page, expect, live_app):
     page.locator(".admin-nav a", has_text="Osiot").click()
     held[0].continue_()
     page.wait_for_url(f"{live_app.base_url}/muokkaa/osiot")
-    assert stored_names(hero_draft(live_app)["blocks"])[:3] == ["kicker", "subtitle", "title"]
+    assert stored_names(hero_draft(live_app)["blocks"])[:4] == ["portrait", "kicker", "subtitle", "title"]
     assert link_count(live_app) == 1
 
 
@@ -2976,15 +2984,16 @@ def test_picture_block_upload_stores_its_reference(page, expect, live_app):
     digest after a good upload. The save right after the upload is the
     upload's own, with no other edit, so a dropped edited() has nothing to
     ride on. Plants: the image assignment dropped; edited() dropped;
-    uploadImage answering {ref: data.digest}."""
+    uploadImage answering {ref: data.digest}. The hero's portrait is first
+    since LLM-COP-154, so the block is at index 3."""
     page.goto(f"{live_app.base_url}/muokkaa")
     freeze_clock(page)
     add_after(page, "title", "Kuva")
     row = block_row(page, "picture")
-    expect(row).to_have_attribute("data-index", "2")
+    expect(row).to_have_attribute("data-index", "3")
     autosave_now(page)
-    assert hero_draft(live_app)["blocks"][2]["type"] == "picture"
-    assert hero_draft(live_app)["blocks"][2]["image"] == ""
+    assert hero_draft(live_app)["blocks"][3]["type"] == "picture"
+    assert hero_draft(live_app)["blocks"][3]["image"] == ""
 
     picker = row.locator(".block-picture-input")
     not_an_image = {
@@ -3006,7 +3015,7 @@ def test_picture_block_upload_stores_its_reference(page, expect, live_app):
     expect(row.locator(".block-picture-name")).to_have_text("vastaanotto.png")
     expect(row.locator(".block-picture-error")).to_have_text("")
     autosave_now(page)
-    assert hero_draft(live_app)["blocks"][2]["image"] == digest
+    assert hero_draft(live_app)["blocks"][3]["image"] == digest
     expect(
         page.frame_locator(".preview").locator("img.block-picture")
     ).to_have_attribute("src", re.compile(digest))
@@ -3019,7 +3028,7 @@ def test_picture_block_upload_stores_its_reference(page, expect, live_app):
     expect(row.locator(".block-picture-name")).to_have_text("vastaanotto.png")
     row.locator("input[type=text]").fill("Vastaanottohuone")
     autosave_now(page)
-    block = hero_draft(live_app)["blocks"][2]
+    block = hero_draft(live_app)["blocks"][3]
     assert block["image"] == digest
     assert block["alt"] == "Vastaanottohuone"
 
@@ -3046,6 +3055,9 @@ def test_enter_in_the_only_text_box_keeps_the_edit(page, expect, live_app):
     open_named_section(page, expect, "Sijainti")
     block_row(page, "section_label").locator(".block-delete").click()
     block_row(page, "address").locator(".block-delete").click()
+    # The picture's row too (LLM-COP-154); its alt text stays a Muut
+    # asetukset field.
+    block_row(page, "image").locator(".block-delete").click()
     expect(page.locator(".block-list .block-row")).to_have_count(0)
     assert page.evaluate(IMPLICIT_SUBMIT_COUNT) == 1
     expect(page.locator(".section-form button[type=submit]")).to_have_count(0)
