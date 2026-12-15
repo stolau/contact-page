@@ -1227,6 +1227,31 @@ def test_put_drafts_refuses_shape(logged_in_admin, app, build, expected):
     assert [tuple(row) for row in all_rows(app)] == before
 
 
+def test_put_drafts_accepts_all_six_sections(logged_in_admin, app):
+    """The batch's upper bound is inclusive: one changed entry for each of the
+    six seeded sections is written, so a narrowed DRAFTS_MAX would refuse it."""
+    changes = {
+        "hero": ("title", "Kuusi kerralla"),
+        "tietoa": ("section_label", "TIETOA UUSI"),
+        "palvelut": ("section_label", "PALVELUT UUSI"),
+        "vastaanottoajat": ("section_label", "AJAT UUSI"),
+        "yhteydenotto": ("section_label", "YHTEYS UUSI"),
+        "sijainti": ("section_label", "SIJAINTI UUSI"),
+    }
+    assert set(changes) == set(SEED_BY_KIND)
+    ids = {str(section_row(app, kind)["id"]) for kind in changes}
+
+    response = put_drafts(logged_in_admin, {"drafts": [
+        entry(app, kind, seeded(kind, **{field: value}))
+        for kind, (field, value) in changes.items()
+    ]})
+
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert set(response.get_json()["sections"]) == ids
+    for kind, (field, value) in changes.items():
+        assert json.loads(section_row(app, kind)["draft"])[field] == value
+
+
 def test_put_drafts_refuses_an_unknown_id_writing_nothing(logged_in_admin, app):
     before = [tuple(row) for row in all_rows(app)]
 
