@@ -762,3 +762,23 @@ def test_untouched_list_moves_on_the_page(page, expect, live_app):
         "nodes => nodes.map(node => node.className)"
     )
     assert order == ["all-services", "service-cards"], order
+
+
+def test_switched_off_element_keeps_its_slot(page, expect, live_app):
+    """LLM-COP-127 review 2, note 1: an untouched section's first move
+    writes its list with a switched-off element in its own slot, so the day
+    it is switched back on it reappears where it was, not at the end. The
+    hero's subtitle is off; Ylös on Yritystiedot writes the list with the
+    subtitle still third.
+    Plant: the drawn elements packed first, the undrawn ones after."""
+    write_draft(live_app, "hero", lambda payload: payload.update(hidden=["subtitle"]))
+    writes = open_page(page, live_app)
+    page.locator('.hero .direct-grip[aria-label="Siirrä: Yritystiedot"]').focus()
+    page.keyboard.press("Enter")
+    with page.expect_navigation():
+        page.keyboard.press("Enter")
+    assert len(writes) == 1
+    assert stored_names(drafts_by_kind(live_app)["hero"]["blocks"]) == [
+        "kicker", "title", "subtitle", "ingress", "ingress_mobile", "facts",
+        "contact_label", "credentials", "services_label",
+    ]

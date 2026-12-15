@@ -1139,12 +1139,39 @@
 
   // The gap the point is over among a section's drawn elements, as the
   // index the element would go before (one past the last after the last),
-  // with the line drawn there. Elements side by side (a button row) are a
-  // row, and inside a row the gap is read across.
+  // with the line drawn there. An element that starts above the one before
+  // it, and right of the column so far, begins a new column (V2's
+  // untouched contact card draws its text on the left and its button,
+  // phone and email on the right): the column is the one under the point,
+  // or the nearest across. Inside it, elements side by side (a button row)
+  // are a row, and inside a row the gap is read across.
   function gapAt(drag, list, x, y) {
-    var rows = [];
+    var columns = [];
     list.forEach(function (entry) {
       var box = entry.element.getBoundingClientRect();
+      var column = columns[columns.length - 1];
+      var prior = column && column.boxes[column.boxes.length - 1];
+      if (!column || (box.top < prior.top - 4 && box.left >= column.right - 4)) {
+        column = { entries: [], boxes: [], left: Infinity, right: -Infinity };
+        columns.push(column);
+      }
+      column.entries.push(entry);
+      column.boxes.push(box);
+      column.left = Math.min(column.left, box.left);
+      column.right = Math.max(column.right, box.right);
+    });
+    var near = columns[0];
+    var nearest = Infinity;
+    columns.forEach(function (column) {
+      var off = x < column.left ? column.left - x : x > column.right ? x - column.right : 0;
+      if (off < nearest) {
+        nearest = off;
+        near = column;
+      }
+    });
+    var rows = [];
+    near.entries.forEach(function (entry, at) {
+      var box = near.boxes[at];
       var row = rows[rows.length - 1];
       var prior = row && row.items[row.items.length - 1].box;
       if (row && box.top < row.bottom - 4 && box.left >= prior.right - 4) {

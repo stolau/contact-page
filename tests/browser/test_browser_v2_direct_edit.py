@@ -1008,3 +1008,52 @@ def test_untouched_contact_card_moves_as_drawn_on_v2(v2_page, expect, live_app):
     with v2_page.expect_navigation():
         v2_page.mouse.up()
     assert contact_drawn(v2_page) == [n for n in expected if n != "caveat"] + ["caveat"]
+
+
+@pytest.mark.parametrize("case", ["plain", "notice on", "phone off"])
+def test_untouched_contact_card_gap_follows_the_column_on_v2(
+    v2_page, expect, live_app, case
+):
+    """LLM-COP-127 review 2: V2's untouched contact card is two columns —
+    the text on the left, the button, phone and email on the right — so a
+    gap is read in the column under the point, not in HTML order.
+    Esittelyteksti dragged between Puhelinnumero and Sähköpostiosoite lands
+    there, with the line drawn where the point is; with the notice shown the
+    same; with the phone switched off, dropped just below
+    Sähköpostiosoite it lands last.
+    Plant: the rows grouped in HTML order, with no columns."""
+    from app.notice import NOTICE_ON
+    from tests.browser.conftest import write_draft
+
+    if case == "notice on":
+        write_draft(live_app, "yhteydenotto", lambda p: p.update(
+            notice_on=NOTICE_ON, notice_text="Lomalla heinäkuun."))
+    if case == "phone off":
+        write_draft(live_app, "yhteydenotto", lambda p: p.update(hidden=["phone"]))
+    v2_page.set_viewport_size(TALL)
+    reopen(v2_page, live_app)
+    before = contact_drawn(v2_page)
+    card = drawn_band(v2_page, "yhteydenotto")
+    grip = grip_of(v2_page, card.locator('[data-field="body"]'))
+    email = card.locator('[data-field="email"]').bounding_box()
+    if case == "phone off":
+        point = (email["x"] + 20, email["y"] + email["height"] + 4)
+        expected = [n for n in before if n != "body"] + ["body"]
+    else:
+        point = (email["x"] + 20, email["y"] + 3)
+        rest = [n for n in before if n != "body"]
+        at = rest.index("email")
+        expected = rest[:at] + ["body"] + rest[at:]
+    press_and_move(v2_page, grip, *point)
+    line = v2_page.locator(".direct-insert-line")
+    expect(line).to_be_visible()
+    box = line.bounding_box()
+    assert abs(box["y"] - point[1]) < 16, (box, point)
+    with v2_page.expect_navigation():
+        v2_page.mouse.up()
+    # An edited card draws the notice without a data-field (it is not edited
+    # in place), so it is read off its own class.
+    assert contact_drawn(v2_page) == [n for n in expected if n != "notice"]
+    if case == "notice on":
+        assert expected[0] == "notice"
+        assert drawn_band(v2_page, "yhteydenotto").locator(".v2-contact-notice").count() == 1
