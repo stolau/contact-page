@@ -932,9 +932,16 @@ def test_hero_markup_is_byte_identical_on_the_public_page_and_in_direct_mode(
     # guarded <link> in <head> and the guarded chrome include after </main>
     # are outside the compared slice, so this genuinely constrains the
     # template rather than passing trivially.
+    #
+    # Since LLM-COP-127 direct mode alone adds one attribute here, the
+    # hero's built-in fact cards' data-element="facts" (the drag's hook on a
+    # list no data-field binds). It is taken out before the comparison and
+    # asserted present, so everything else still has to match byte for byte.
     public = direct_admin.get("/").get_data(as_text=True)
     direct = direct_admin.get(DIRECT_URL).get_data(as_text=True)
-    assert hero_section_markup(public) == hero_section_markup(direct)
+    hooked = hero_section_markup(direct)
+    assert ' data-element="facts"' in hooked
+    assert hero_section_markup(public) == hooked.replace(' data-element="facts"', "")
     assert 'data-field="title"' in hero_section_markup(public)
 
 
