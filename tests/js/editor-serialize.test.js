@@ -8,13 +8,17 @@
  * are gated on `adopted` and :221/:289 on `toolbar` — so a plain object
  * tree is enough and no DOM library is needed.
  *
+ * The caret pair richCaretOffset / richCaretPoint is exported, and is
+ * tested here beside serialize because the two must count the same units
+ * (LLM-COP-135).
+ *
  * WHAT THIS DOES NOT PROVE. The node trees below are hand-built literals.
  * They say what serialize() does with a given shape; they say NOTHING about
- * the shape Chrome's contenteditable actually hands it. The div/p branch at
- * editor.js:104-106 exists because "browsers wrap lines in divs/ps" — that
- * assumption is still unverified by any test and can only be settled in a
- * real browser. Nor is any of the event wiring, execCommand, paste handling
- * or caret placement covered; those need a DOM and are deferred.
+ * the shape Chrome's contenteditable actually hands it. That shape (an
+ * empty line is <div><br></div>) is settled in a real browser by
+ * tests/browser/test_browser_panel.py
+ * test_an_empty_line_is_stored_as_one_break. Nor is any of the event
+ * wiring, execCommand or paste handling covered; those need a DOM.
  */
 "use strict";
 
@@ -137,4 +141,251 @@ test("CONTRAST: dropping the scheme allowlist check lets javascript: through", (
     assert.AssertionError,
     "an allowlist that accepts every scheme must fail the contract"
   );
+});
+
+/* -- a line's placeholder br (LLM-COP-135) --
+ *
+ * A browser holds an empty line open with a <br> inside its div; that br is
+ * not a break of its own. Typing "ab", Enter, Enter, "X" must store
+ * ab<br><br>X (X on line 3), not ab<br><br><br>X. */
+
+const LINE_CASES = {
+  between: () => [
+    text("ab"),
+    el("div", {}, [el("br")]),
+    el("div", {}, [text("X")])
+  ],
+  trailing: () => [text("ab"), el("div", {}, [el("br")])],
+  leading: () => [el("div", {}, [el("br")]), el("div", {}, [text("X")])],
+  firefox: () => [
+    el("div", {}, [text("ab"), el("br")]),
+    el("div", {}, [text("cd")])
+  ]
+};
+
+function emptyLineBetweenContract(createRichEditor) {
+  assert.strictEqual(
+    serialized(createRichEditor, LINE_CASES.between()),
+    "ab<br><br>X",
+    "an empty line between two lines is one break"
+  );
+}
+
+function trailingEmptyLineContract(createRichEditor) {
+  // A trailing <br> makes no line of its own, so the empty last line
+  // needs the second break to show.
+  assert.strictEqual(
+    serialized(createRichEditor, LINE_CASES.trailing()),
+    "ab<br><br>",
+    "a trailing empty line keeps the break that shows it"
+  );
+}
+
+function leadingEmptyLineContract(createRichEditor) {
+  assert.strictEqual(
+    serialized(createRichEditor, LINE_CASES.leading()),
+    "<br>X",
+    "a leading empty line is kept"
+  );
+}
+
+function placeholderAfterTextContract(createRichEditor) {
+  assert.strictEqual(
+    serialized(createRichEditor, LINE_CASES.firefox()),
+    "ab<br>cd",
+    "a placeholder br after text in a line is dropped"
+  );
+}
+
+function storedTextContract(createRichEditor) {
+  // The owner chose to leave text already saved as it is: flat text and
+  // <br>s, as stored, must serialize back to themselves.
+  assert.strictEqual(
+    serialized(createRichEditor, [text("ab"), el("br"), el("br"), text("X")]),
+    "ab<br><br>X"
+  );
+  assert.strictEqual(
+    serialized(createRichEditor, [text("ab"), el("br"), el("br")]),
+    "ab<br><br>"
+  );
+  assert.strictEqual(
+    serialized(createRichEditor, [
+      text("ab"), el("br"), el("br"), el("br"), text("X")
+    ]),
+    "ab<br><br><br>X",
+    "text saved before the fix is not rewritten"
+  );
+}
+
+test("an empty line between two lines is one break", () => {
+  emptyLineBetweenContract(loadModule("editor.js").createRichEditor);
+});
+
+test("a trailing empty line keeps the break that shows it", () => {
+  trailingEmptyLineContract(loadModule("editor.js").createRichEditor);
+});
+
+test("a leading empty line is kept", () => {
+  leadingEmptyLineContract(loadModule("editor.js").createRichEditor);
+});
+
+test("a placeholder br after text in a line is dropped", () => {
+  placeholderAfterTextContract(loadModule("editor.js").createRichEditor);
+});
+
+test("stored text is a fixed point", () => {
+  storedTextContract(loadModule("editor.js").createRichEditor);
+});
+
+const SERIALIZE_PLANTS = [
+  {
+    name: "the old line join, separator and placeholder both kept",
+    contract: emptyLineBetweenContract,
+    from:
+      "          var content = serialize(child, true);\n" +
+      "          var opensWithBreak = Boolean(out || lineBefore);\n" +
+      '          out += (opensWithBreak ? "<br>" : "") + content;\n' +
+      "          emptyLine = opensWithBreak && !content;\n" +
+      "          lineBefore = true;",
+    to: '          out += (out ? "<br>" : "") + serialize(child);'
+  },
+  {
+    name: "no extra break for an empty last line",
+    contract: trailingEmptyLineContract,
+    from: '    if (endsInEmptyLine) out += "<br>";',
+    to: ""
+  },
+  {
+    name: "the separator keyed on non-empty output",
+    contract: leadingEmptyLineContract,
+    from: "Boolean(out || lineBefore)",
+    to: "Boolean(out)"
+  },
+  {
+    name: "the placeholder dropped only when it is the line's only child",
+    contract: placeholderAfterTextContract,
+    from: "if (!(line && i === children.length - 1)) out += \"<br>\";",
+    to: "if (!(line && children.length === 1)) out += \"<br>\";"
+  },
+  {
+    name: "a top-level br before another br collapsed",
+    contract: storedTextContract,
+    from: "if (!(line && i === children.length - 1)) out += \"<br>\";",
+    to:
+      "if (!(line && i === children.length - 1) && " +
+      "!(!line && children[i + 1] && children[i + 1].tagName === \"BR\")) " +
+      "out += \"<br>\";"
+  }
+];
+
+for (const plant of SERIALIZE_PLANTS) {
+  test(`CONTRAST: ${plant.name} fails its contract`, () => {
+    const { createRichEditor } = loadModule("editor.js", plant);
+    assert.throws(
+      () => plant.contract(createRichEditor),
+      assert.AssertionError
+    );
+  });
+}
+
+/* -- the caret agrees with serialize --
+ *
+ * A redraw sets the field from its saved text and puts the caret back by
+ * count: richCaretOffset on the typed tree, richCaretPoint on the saved
+ * one. For each tree above, the start and end of every line must come
+ * back on the same line and column. */
+
+// The field a redraw draws: the saved string as text nodes and brs.
+function flatTree(html) {
+  const kids = [];
+  html.split("<br>").forEach((part, index) => {
+    if (index > 0) kids.push(el("br"));
+    if (part) kids.push(text(part));
+  });
+  return el("div", {}, kids);
+}
+
+// Line and column of a point in a flat tree.
+function lineColumn(flat, point) {
+  let line = 0;
+  let column = 0;
+  for (let i = 0; i < flat.childNodes.length; i++) {
+    const child = flat.childNodes[i];
+    if (point.node === flat && i === point.offset) break;
+    if (child === point.node) {
+      column += point.offset;
+      break;
+    }
+    if (child.nodeType === 1) {
+      line += 1;
+      column = 0;
+    } else {
+      column += child.nodeValue.length;
+    }
+  }
+  return [line, column];
+}
+
+// Each case's carets: [node, offset] in the typed tree, and the line and
+// column the owner sees it at. Functions, so only the named case's
+// nodes are read.
+function caretsOf(name, root) {
+  const k = root.childNodes;
+  return {
+    between: () => [
+      [k[0], 0, 0, 0], [k[0], 2, 0, 2],
+      [k[1], 0, 1, 0],
+      [k[2].childNodes[0], 0, 2, 0], [k[2].childNodes[0], 1, 2, 1]
+    ],
+    trailing: () => [
+      [k[0], 0, 0, 0], [k[0], 2, 0, 2],
+      [k[1], 0, 1, 0]
+    ],
+    leading: () => [
+      [k[0], 0, 0, 0],
+      [k[1].childNodes[0], 0, 1, 0], [k[1].childNodes[0], 1, 1, 1]
+    ],
+    firefox: () => [
+      [k[0].childNodes[0], 0, 0, 0], [k[0].childNodes[0], 2, 0, 2],
+      [k[1].childNodes[0], 0, 1, 0], [k[1].childNodes[0], 2, 1, 2]
+    ]
+  }[name]();
+}
+
+function caretContract(module) {
+  const { createRichEditor, richCaretOffset, richCaretPoint } = module;
+  for (const name of Object.keys(LINE_CASES)) {
+    const root = el("div", {}, LINE_CASES[name]());
+    const saved = createRichEditor({}, { editable: root, toolbar: false })
+      .getHTML();
+    const flat = flatTree(saved);
+    for (const [node, offset, line, column] of caretsOf(name, root)) {
+      const units = richCaretOffset(root, node, offset);
+      assert.deepStrictEqual(
+        lineColumn(flat, richCaretPoint(flat, units)),
+        [line, column],
+        `${name}: the caret at line ${line}, column ${column} comes back there`
+      );
+    }
+  }
+}
+
+test("a caret at each line's start and end survives a redraw", () => {
+  caretContract(loadModule("editor.js"));
+});
+
+test("CONTRAST: counting the placeholder br puts the caret one unit late", () => {
+  const module = loadModule("editor.js", {
+    from: "if (!(line && i === kids.length - 1)) count += 1;",
+    to: "count += 1;"
+  });
+  assert.throws(() => caretContract(module), assert.AssertionError);
+});
+
+test("CONTRAST: a line break counted only after output loses a leading empty line", () => {
+  const module = loadModule("editor.js", {
+    from: "            anyBefore = true;\n            if (walk(child, true))",
+    to: "            if (walk(child, true))"
+  });
+  assert.throws(() => caretContract(module), assert.AssertionError);
 });

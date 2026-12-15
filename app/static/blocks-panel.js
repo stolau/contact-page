@@ -1020,91 +1020,19 @@
           start: active.selectionStart,
           end: active.selectionEnd
         };
-        // A rich-text field has no selectionStart: its caret is kept as
-        // character offsets from the field's start.
+        // A rich-text field has no selectionStart: its caret is kept as a
+        // count of the units its saved text is made of (editor.js
+        // richCaretOffset, beside the serialize it must agree with).
         var selection = window.getSelection();
         if (active.isContentEditable && selection.rangeCount &&
             active.contains(selection.anchorNode)) {
           place.rich = {
-            anchor: textOffset(active, selection.anchorNode, selection.anchorOffset),
-            focus: textOffset(active, selection.focusNode, selection.focusOffset)
+            anchor: window.richCaretOffset(active, selection.anchorNode, selection.anchorOffset),
+            focus: window.richCaretOffset(active, selection.focusNode, selection.focusOffset)
           };
         }
       });
       return place;
-    }
-
-    // A rich-text caret as a count of the units the field's saved text is
-    // made of (editor.js serialize): each character, each <br>, and the line
-    // break a <div> or <p> stands for when it opens after anything at its
-    // level. The redraw sets the field from that saved text, so counting the
-    // same units on both sides puts the caret back on the same line.
-    function textOffset(root, node, offset) {
-      var count = 0;
-      function walk(parent) {
-        var produced = false;
-        for (var i = 0; i <= parent.childNodes.length; i++) {
-          if (parent === node && i === offset) return true;
-          if (i === parent.childNodes.length) break;
-          var child = parent.childNodes[i];
-          var before = count;
-          if (child.nodeType === 3) {
-            if (child === node) {
-              count += offset;
-              return true;
-            }
-            count += child.data.length;
-          } else if (child.nodeType === 1) {
-            var tag = child.tagName;
-            if (tag === "BR") {
-              count += 1;
-            } else {
-              if ((tag === "DIV" || tag === "P") && produced) count += 1;
-              if (walk(child)) return true;
-            }
-          }
-          produced = produced || count > before;
-        }
-        return false;
-      }
-      walk(root);
-      return count;
-    }
-
-    // The point `chars` units into the redrawn field: the inverse of
-    // textOffset over text and <br>, which is all the saved text holds. A
-    // count that ends on a <br> is the point just after it, the start of
-    // the next line.
-    function pointAt(root, chars) {
-      var last = { node: root, offset: 0 };
-      var found = null;
-      function walk(parent) {
-        for (var i = 0; i < parent.childNodes.length; i++) {
-          var child = parent.childNodes[i];
-          if (child.nodeType === 3) {
-            if (chars <= child.data.length) {
-              found = { node: child, offset: chars };
-              return true;
-            }
-            chars -= child.data.length;
-            last = { node: child, offset: child.data.length };
-          } else if (child.nodeType === 1) {
-            if (child.tagName === "BR") {
-              if (chars === 0) {
-                found = { node: parent, offset: i };
-                return true;
-              }
-              chars -= 1;
-              last = { node: parent, offset: i + 1 };
-            } else if (walk(child)) {
-              return true;
-            }
-          }
-        }
-        return false;
-      }
-      walk(root);
-      return found || last;
     }
 
     function restoreFocus(place) {
@@ -1117,8 +1045,8 @@
         if (typeof place.start === "number" && field.setSelectionRange) {
           field.setSelectionRange(place.start, place.end);
         } else if (place.rich && field.isContentEditable) {
-          var anchor = pointAt(field, place.rich.anchor);
-          var focus = pointAt(field, place.rich.focus);
+          var anchor = window.richCaretPoint(field, place.rich.anchor);
+          var focus = window.richCaretPoint(field, place.rich.focus);
           window.getSelection().setBaseAndExtent(
             anchor.node, anchor.offset, focus.node, focus.offset
           );
