@@ -175,7 +175,6 @@ def test_tallenna_luonnos_stores_exactly_what_the_page_shows(page, expect, live_
     assert hero_draft(live_app)["title"] == page.locator(HEADING).text_content()
 
 
-
 def test_direct_edit_rich_field_stores_an_empty_line_as_one_break(
     page, expect, live_app
 ):
@@ -197,6 +196,7 @@ def test_direct_edit_rich_field_stores_an_empty_line_as_one_break(
     expect(page.locator(".direct-changes")).to_be_hidden()
 
     assert hero_draft(live_app)["ingress"] == before + "<br><br>X"
+
 
 def test_a_dropped_save_connection_says_yhteysvirhe(page, expect, live_app):
     """A dropped connection, produced for real by aborting the route.

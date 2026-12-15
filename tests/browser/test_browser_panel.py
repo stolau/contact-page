@@ -2894,7 +2894,6 @@ def test_move_keeps_a_rich_text_caret_on_an_empty_new_line(page, expect, live_ap
     assert block_row(page, "text").locator(".rich-editor").inner_text().split() == ["ab", "X"]
 
 
-
 def text_block(blocks):
     return next(block for block in blocks if block["type"] == "text")
 
@@ -2942,6 +2941,30 @@ def test_move_keeps_a_rich_text_caret_after_an_empty_line(page, expect, live_app
     page.keyboard.type("X")
     lines = block_row(page, "text").locator(".rich-editor").inner_text().split("\n")
     assert lines == ["ab", "", "Xcd"]
+
+
+def test_an_empty_line_typed_in_bold_is_stored_as_one_break(page, expect, live_app):
+    """LLM-COP-135 review 1: with bold on, Chrome holds an empty line open
+    with <div><b><br></b></div>, the placeholder inside the bold. "ab",
+    Enter, Enter, "X" in bold still stores two breaks before the X, and the
+    field drawn again after a reload shows X on line 3. Plant: the line's
+    end not passed into the bold (the placeholder kept, X on line 4)."""
+    def keys():
+        page.keyboard.press("Control+b")
+        page.keyboard.type("ab")
+        page.keyboard.press("Enter")
+        page.keyboard.press("Enter")
+        page.keyboard.type("X")
+
+    rich_text_row(page, expect, live_app, keys)
+    stored = text_block(hero_draft(live_app)["blocks"])["text"]
+    assert stored.count("<br>") == 2, stored
+    assert "<strong>" in stored, stored
+    page.reload()
+    editor = block_row(page, "text").locator(".rich-editor")
+    expect(editor).to_have_count(1)
+    assert editor.inner_text().split("\n") == ["ab", "", "X"]
+
 
 def test_picture_block_upload_stores_its_reference(page, expect, live_app):
     """LLM-COP-116 (covers LLM-COP-107): a picture block's upload writes the

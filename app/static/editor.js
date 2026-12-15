@@ -75,15 +75,26 @@
     return text;
   }
 
-  /* `line` is true inside a div or p the browser wraps a line in. A <br>
-   * that is the last child there is the placeholder that holds the line
-   * open (Chrome's empty line is <div><br></div>, Firefox ends a line in
-   * one too), not a break of its own, so it is left out: the break
-   * between lines is the one each line after the first opens with. A
-   * field that ends in an empty line gets one more <br>, because a
-   * trailing <br> makes no line of its own. Stored text is flat (text and
-   * <br>), so it serializes back to itself. richCaretOffset counts the
-   * same units. */
+  /* `line` is true for a node that ends a line: a div or p the browser
+   * wraps a line in, and an inline element that is the last child of
+   * one. A <br> that is the last child there is the placeholder that
+   * holds the line open (Chrome's empty line is <div><br></div>, or
+   * <div><b><br></b></div> with bold on; Firefox ends a line in one too),
+   * not a break of its own, so it is left out: the break between lines
+   * is the one each line after the first opens with. A strong or em left
+   * with nothing in it is dropped with it. A field that ends in an empty
+   * line, or in a line ending in a <br> it keeps (Shift+Enter), gets one
+   * more <br>, because a trailing <br> makes no line of its own. Stored
+   * text is flat (text and <br>), so it serializes back to itself.
+   * richCaretOffset counts the same units. */
+  // A line's serialized content that ends in a <br>, inside any inline
+  // tags it closes.
+  var ENDS_IN_BREAK = /<br>(<\/(strong|em|a)>)*$/;
+
+  function wrap(tag, inner) {
+    return inner ? "<" + tag + ">" + inner + "</" + tag + ">" : "";
+  }
+
   function serialize(node, line) {
     var out = "";
     var lineBefore = false;
@@ -93,6 +104,7 @@
       var child = children[i];
       var length = out.length;
       var emptyLine = false;
+      var ends = line && i === children.length - 1;
       if (child.nodeType === Node.TEXT_NODE) {
         out += escapeText(child.nodeValue);
       } else if (child.nodeType === Node.ELEMENT_NODE) {
@@ -102,21 +114,21 @@
         } else if (tag === "br") {
           if (!(line && i === children.length - 1)) out += "<br>";
         } else if (tag === "b" || tag === "strong") {
-          out += "<strong>" + serialize(child) + "</strong>";
+          out += wrap("strong", serialize(child, ends));
         } else if (tag === "i" || tag === "em") {
-          out += "<em>" + serialize(child) + "</em>";
+          out += wrap("em", serialize(child, ends));
         } else if (tag === "a") {
           // getAttribute, not .href: the raw value is what the server
           // will judge, and .href would resolve it against the page.
           var href = safeHref(child.getAttribute("href"));
           if (href === null) {
-            out += serialize(child);
+            out += serialize(child, ends);
           } else {
             out +=
               '<a href="' +
               escapeAttribute(href) +
               '">' +
-              serialize(child) +
+              serialize(child, ends) +
               "</a>";
           }
         } else if (tag === "div" || tag === "p") {
@@ -124,10 +136,11 @@
           var content = serialize(child, true);
           var opensWithBreak = Boolean(out || lineBefore);
           out += (opensWithBreak ? "<br>" : "") + content;
-          emptyLine = opensWithBreak && !content;
+          emptyLine = (opensWithBreak && !content) ||
+            ENDS_IN_BREAK.test(content);
           lineBefore = true;
         } else {
-          out += serialize(child);
+          out += serialize(child, ends);
         }
       }
       if (emptyLine) endsInEmptyLine = true;
@@ -165,7 +178,7 @@
             if (anyBefore) count += 1;
             anyBefore = true;
             if (walk(child, true)) return true;
-          } else if (walk(child, false)) {
+          } else if (walk(child, line && i === kids.length - 1)) {
             return true;
           }
         }

@@ -160,6 +160,27 @@ const LINE_CASES = {
   firefox: () => [
     el("div", {}, [text("ab"), el("br")]),
     el("div", {}, [text("cd")])
+  ],
+  // Chrome with bold on: the placeholder sits inside the line's <b>.
+  bold: () => [
+    el("b", {}, [text("ab")]),
+    el("div", {}, [el("b", {}, [el("br")])]),
+    el("div", {}, [el("b", {}, [text("X")])])
+  ],
+  boldTrailing: () => [
+    el("b", {}, [text("ab")]),
+    el("div", {}, [el("b", {}, [el("br")])])
+  ],
+  // "ab", Enter, "cd", Shift+Enter: the line keeps one <br> and holds
+  // the empty last line open with its placeholder.
+  shiftEnter: () => [
+    text("ab"),
+    el("div", {}, [text("cd"), el("br"), el("br")])
+  ],
+  shiftEnterMid: () => [
+    text("x"),
+    el("div", {}, [text("ab"), el("br"), el("br")]),
+    el("div", {}, [text("cd")])
   ]
 };
 
@@ -217,6 +238,32 @@ function storedTextContract(createRichEditor) {
   );
 }
 
+function boldEmptyLineContract(createRichEditor) {
+  assert.strictEqual(
+    serialized(createRichEditor, LINE_CASES.bold()),
+    "<strong>ab</strong><br><br><strong>X</strong>",
+    "an empty line typed in bold is one break"
+  );
+  assert.strictEqual(
+    serialized(createRichEditor, LINE_CASES.boldTrailing()),
+    "<strong>ab</strong><br><br>",
+    "a trailing empty line typed in bold keeps the break that shows it"
+  );
+}
+
+function shiftEnterContract(createRichEditor) {
+  assert.strictEqual(
+    serialized(createRichEditor, LINE_CASES.shiftEnter()),
+    "ab<br>cd<br><br>",
+    "a last line ending in Shift+Enter keeps its empty line"
+  );
+  assert.strictEqual(
+    serialized(createRichEditor, LINE_CASES.shiftEnterMid()),
+    "x<br>ab<br><br>cd",
+    "a Shift+Enter line in the middle adds nothing"
+  );
+}
+
 test("an empty line between two lines is one break", () => {
   emptyLineBetweenContract(loadModule("editor.js").createRichEditor);
 });
@@ -233,6 +280,14 @@ test("a placeholder br after text in a line is dropped", () => {
   placeholderAfterTextContract(loadModule("editor.js").createRichEditor);
 });
 
+test("an empty line typed in bold is one break", () => {
+  boldEmptyLineContract(loadModule("editor.js").createRichEditor);
+});
+
+test("a last line ending in Shift+Enter keeps its empty line", () => {
+  shiftEnterContract(loadModule("editor.js").createRichEditor);
+});
+
 test("stored text is a fixed point", () => {
   storedTextContract(loadModule("editor.js").createRichEditor);
 });
@@ -245,7 +300,8 @@ const SERIALIZE_PLANTS = [
       "          var content = serialize(child, true);\n" +
       "          var opensWithBreak = Boolean(out || lineBefore);\n" +
       '          out += (opensWithBreak ? "<br>" : "") + content;\n' +
-      "          emptyLine = opensWithBreak && !content;\n" +
+      "          emptyLine = (opensWithBreak && !content) ||\n" +
+      "            ENDS_IN_BREAK.test(content);\n" +
       "          lineBefore = true;",
     to: '          out += (out ? "<br>" : "") + serialize(child);'
   },
@@ -275,6 +331,24 @@ const SERIALIZE_PLANTS = [
       "if (!(line && i === children.length - 1) && " +
       "!(!line && children[i + 1] && children[i + 1].tagName === \"BR\")) " +
       "out += \"<br>\";"
+  },
+  {
+    name: "a line's end not passed into its bold",
+    contract: boldEmptyLineContract,
+    from: 'wrap("strong", serialize(child, ends))',
+    to: 'wrap("strong", serialize(child))'
+  },
+  {
+    name: "an emptied bold kept as <strong></strong>",
+    contract: boldEmptyLineContract,
+    from: 'return inner ? "<" + tag + ">" + inner + "</" + tag + ">" : "";',
+    to: 'return "<" + tag + ">" + inner + "</" + tag + ">";'
+  },
+  {
+    name: "a line ending in a kept br not counted as an empty last line",
+    contract: shiftEnterContract,
+    from: "emptyLine = (opensWithBreak && !content) ||\n            ENDS_IN_BREAK.test(content);",
+    to: "emptyLine = opensWithBreak && !content;"
   }
 ];
 
@@ -295,34 +369,46 @@ for (const plant of SERIALIZE_PLANTS) {
  * one. For each tree above, the start and end of every line must come
  * back on the same line and column. */
 
-// The field a redraw draws: the saved string as text nodes and brs.
+// The field a redraw draws from the saved string: text, <br> and the
+// strong/em it may hold (these cases use no entity and no link).
 function flatTree(html) {
-  const kids = [];
-  html.split("<br>").forEach((part, index) => {
-    if (index > 0) kids.push(el("br"));
-    if (part) kids.push(text(part));
-  });
-  return el("div", {}, kids);
+  const root = el("div", {}, []);
+  const open = [root];
+  for (const token of html.split(/(<[^>]+>)/)) {
+    const top = open[open.length - 1];
+    if (!token) continue;
+    if (token === "<br>") top.childNodes.push(el("br"));
+    else if (token.startsWith("</")) open.pop();
+    else if (token.startsWith("<")) {
+      const inline = el(token.slice(1, -1), {}, []);
+      top.childNodes.push(inline);
+      open.push(inline);
+    } else top.childNodes.push(text(token));
+  }
+  return root;
 }
 
-// Line and column of a point in a flat tree.
+// Line and column of a point in a redrawn tree, in document order.
 function lineColumn(flat, point) {
   let line = 0;
   let column = 0;
-  for (let i = 0; i < flat.childNodes.length; i++) {
-    const child = flat.childNodes[i];
-    if (point.node === flat && i === point.offset) break;
-    if (child === point.node) {
-      column += point.offset;
-      break;
+  function walk(parent) {
+    for (let i = 0; i < parent.childNodes.length; i++) {
+      if (point.node === parent && i === point.offset) return true;
+      const child = parent.childNodes[i];
+      if (child === point.node) {
+        column += point.offset;
+        return true;
+      }
+      if (child.nodeType === 3) column += child.nodeValue.length;
+      else if (child.tagName === "BR") {
+        line += 1;
+        column = 0;
+      } else if (walk(child)) return true;
     }
-    if (child.nodeType === 1) {
-      line += 1;
-      column = 0;
-    } else {
-      column += child.nodeValue.length;
-    }
+    return point.node === parent;
   }
+  walk(flat);
   return [line, column];
 }
 
@@ -348,6 +434,27 @@ function caretsOf(name, root) {
     firefox: () => [
       [k[0].childNodes[0], 0, 0, 0], [k[0].childNodes[0], 2, 0, 2],
       [k[1].childNodes[0], 0, 1, 0], [k[1].childNodes[0], 2, 1, 2]
+    ],
+    bold: () => [
+      [k[0].childNodes[0], 0, 0, 0], [k[0].childNodes[0], 2, 0, 2],
+      [k[1].childNodes[0], 0, 1, 0],
+      [k[2].childNodes[0].childNodes[0], 0, 2, 0],
+      [k[2].childNodes[0].childNodes[0], 1, 2, 1]
+    ],
+    boldTrailing: () => [
+      [k[0].childNodes[0], 0, 0, 0], [k[0].childNodes[0], 2, 0, 2],
+      [k[1].childNodes[0], 0, 1, 0]
+    ],
+    shiftEnter: () => [
+      [k[0], 0, 0, 0], [k[0], 2, 0, 2],
+      [k[1].childNodes[0], 0, 1, 0], [k[1].childNodes[0], 2, 1, 2],
+      [k[1], 2, 2, 0]
+    ],
+    shiftEnterMid: () => [
+      [k[0], 0, 0, 0], [k[0], 1, 0, 1],
+      [k[1].childNodes[0], 0, 1, 0], [k[1].childNodes[0], 2, 1, 2],
+      [k[1], 2, 2, 0],
+      [k[2].childNodes[0], 0, 3, 0], [k[2].childNodes[0], 2, 3, 2]
     ]
   }[name]();
 }
@@ -378,6 +485,14 @@ test("CONTRAST: counting the placeholder br puts the caret one unit late", () =>
   const module = loadModule("editor.js", {
     from: "if (!(line && i === kids.length - 1)) count += 1;",
     to: "count += 1;"
+  });
+  assert.throws(() => caretContract(module), assert.AssertionError);
+});
+
+test("CONTRAST: a line's end not passed into its bold counts the bold placeholder", () => {
+  const module = loadModule("editor.js", {
+    from: "} else if (walk(child, line && i === kids.length - 1)) {",
+    to: "} else if (walk(child, false)) {"
   });
   assert.throws(() => caretContract(module), assert.AssertionError);
 });
