@@ -3034,6 +3034,16 @@ def test_alignment_row_marks_and_saves(page, expect, live_app):
         expect(align_option(page, "")).to_have_class(re.compile(r"\bactive\b"))
         for index in range(5):
             expect(options.nth(index)).to_be_enabled()
+    # The five share one line, as the accepted pictures draw them, and the
+    # row's [hidden] companion really hides it (an author `display: flex`
+    # beats the UA sheet's [hidden] otherwise).
+    tops = options.evaluate_all(
+        "els => els.map(e => Math.round(e.getBoundingClientRect().top))"
+    )
+    assert len(set(tops)) == 1, tops
+    row.evaluate("r => { r.hidden = true; }")
+    assert computed(row, "display") == "none"
+    row.evaluate("r => { r.hidden = false; }")
 
     open_named_section(page, expect, "Tietoa minusta")
     expect(page.locator(".asettelu-option").first).to_be_disabled()
@@ -3112,3 +3122,113 @@ def test_alignment_drawn_per_device(browser, live_app, look):
     )
     assert ask("", 1440, blocks_row, "justify-content") == "center"
     assert ask("right", 1440, blocks_row, "justify-content") == "flex-end"
+
+
+EDGES = {"left": "left", "center": "center", "right": "right", "justify": "left"}
+ROW_EDGES = {"left": "flex-start", "center": "center", "right": "flex-end",
+             "justify": "flex-start"}
+PALVELUT_BLOCKS = [
+    {"type": "field", "name": "section_label"},
+    {"type": "heading", "text": "Mitä teen"},
+    {"type": "text", "text": "<p>Puheen ja kielen arviointi.</p>"},
+    {"type": "link", "text": "Hinnasto", "href": "https://example.fi/"},
+] + BUTTON_BLOCKS
+# Per look: (the hero's heading, the hero box that follows the edge, the box
+# it sits in; the added heading, link, button row and the link's column).
+MOVES = {
+    "v1": (".hero .main-heading", ".hero .portrait", ".hero",
+           "#palvelut .block-heading", "#palvelut .block-link",
+           "#palvelut .cta-row", "#palvelut .blocks"),
+    "v2": (".v2-hero-title", ".v2-hero-rule", ".v2-hero-card",
+           "#palvelut .v2-block-heading", "#palvelut .v2-block-link",
+           "#palvelut .v2-block-cta-row", "#palvelut .v2-blocks"),
+}
+
+
+def box(view, selector, pseudo=None):
+    """The border box of SELECTOR's first match and its content box, in px."""
+    return view.locator(selector).first.evaluate(
+        """(el) => {
+          const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+          const n = (v) => parseFloat(s[v]) || 0;
+          return {left: r.left, right: r.right,
+                  innerLeft: r.left + n('borderLeftWidth') + n('paddingLeft'),
+                  innerRight: r.right - n('borderRightWidth') - n('paddingRight')};
+        }"""
+    )
+
+
+def assert_at_edge(inner, outer, edge, what):
+    if edge == "left":
+        assert abs(inner["left"] - outer["innerLeft"]) < 2, (what, inner, outer)
+    elif edge == "right":
+        assert abs(inner["right"] - outer["innerRight"]) < 2, (what, inner, outer)
+    else:
+        middle = (outer["innerLeft"] + outer["innerRight"]) / 2
+        assert abs((inner["left"] + inner["right"]) / 2 - middle) < 2, (what, inner, outer)
+
+
+@pytest.mark.parametrize("look", ["v1", "v2"])
+def test_alignment_moves_text_and_boxes(browser, live_app, look):
+    """Each of the four choices at 1440, on the hero and on an edited
+    Palvelut: the headings take the edge (Tasattu's as Vasen), the hero's
+    box that follows the text — the portrait on Perus, the rule line on
+    Kuvallinen — and an added link go to the same edge, and the hero's
+    button row and an added one are justified to it. On Kuvallinen the Tietoa label's rule follows
+    the label, and a prose band centred or set right spans both columns.
+
+    Planted defects this catches, one per rule family: the section's
+    text-align rule for Keskitetty dropped; the hero's box margins for Oikea
+    dropped (the V2 card's align-items for Oikea); the Keskitetty button-row
+    rule dropped; the label rule's Oikea margin dropped; the prose band's
+    span dropped."""
+    heading, hero_box, hero, added_heading, link, row, column = MOVES[look]
+    edit_published_payload(live_app, "hero", lambda p: p.update(style=look))
+    edit_published_payload(live_app, "palvelut", lambda p: p.update(blocks=PALVELUT_BLOCKS))
+    for value, edge in EDGES.items():
+        for kind in ("hero", "tietoa", "palvelut"):
+            edit_published_payload(live_app, kind, lambda p, v=value: p.update(text_align=v))
+        context, view = aligned_page(browser, live_app, 1440)
+        try:
+            for selector in (heading, added_heading):
+                assert computed(view.locator(selector).first, "text-align") == edge, (value, selector)
+            assert_at_edge(box(view, hero_box), box(view, hero), edge, (value, hero_box))
+            assert_at_edge(box(view, link), box(view, column), edge, (value, link))
+            for selector in (row, LOOKS[look][3]):
+                assert computed(view.locator(selector).first, "justify-content") == ROW_EDGES[value], (value, selector)
+            if look == "v2":
+                label = view.locator("#tietoa .v2-section-label")
+                after_left = float(computed(label, "margin-left", "::after")[:-2])
+                after_right = float(computed(label, "margin-right", "::after")[:-2])
+                if edge == "left":
+                    assert after_left == 0, value
+                elif edge == "right":
+                    assert after_left > 0 and after_right == 0, value
+                else:
+                    assert after_left > 0 and abs(after_left - after_right) < 2, value
+                spans = abs(box(view, "#palvelut .v2-section-label")["right"]
+                            - box(view, "#palvelut")["innerRight"]) < 2
+                assert spans == (value in ("center", "right")), value
+        finally:
+            context.close()
+
+
+def test_alignment_keeps_the_phone_card_stretched(browser, live_app):
+    """Kuvallinen on a phone, Keskitetty and Oikea: the hero card's text
+    takes the edge but its content stays stretched, so the stacked buttons
+    keep the card's width. Planted defect this catches: the 720px block's
+    stretch rule dropped (the buttons shrink to their labels)."""
+    edit_published_payload(live_app, "hero", lambda p: p.update(style="v2"))
+    for value in ("center", "right"):
+        edit_published_payload(live_app, "hero", lambda p, v=value: p.update(text_align=v))
+        context, view = aligned_page(browser, live_app, 390, 844)
+        try:
+            card = view.locator(".v2-hero-card")
+            assert computed(card, "align-items") == "stretch", value
+            assert computed(card, "text-align") == value
+            button = box(view, ".v2-cta-row .button")
+            inner = box(view, ".v2-hero-card")
+            assert abs(button["left"] - inner["innerLeft"]) < 2, value
+            assert abs(button["right"] - inner["innerRight"]) < 2, value
+        finally:
+            context.close()
