@@ -1288,6 +1288,7 @@ ADDED_BLOCKS = [
 ]
 
 _DATA_BLOCK = re.compile(r' data-block="\d+"')
+_DATA_ELEMENT = re.compile(r' data-element="[a-z]+"')
 
 
 def _main(html):
@@ -1325,15 +1326,17 @@ def _set_style(admin, app, style):
 @pytest.mark.parametrize("style", ["v1", "v2"])
 def test_public_page_bytes_unchanged_by_drag_hooks(direct_admin, client, app, style, rows):
     """LLM-COP-127 acceptance 1 (integration), both looks, seeded rows and
-    block-list rows: the hooks (data-block on each drawn block, the
-    section handle) are on /muokkaa/sivu only. The direct page's <main>
+    block-list rows: the hooks (data-block on each drawn block,
+    data-element on an untouched section's built-in lists, the section
+    handle) are on /muokkaa/sivu only. The direct page's <main>
     with its data-block attributes taken out is byte for byte the draft
     preview's, so a hook adds nothing but itself; the preview, and the
     public page signed in and anonymous, carry neither hook. Byte identity
     with the base commit's pages is a cmp in the run's report.
 
-    Plants: _blocks.html emitting data-block whatever `direct` says; and
-    page_v2.html passing True instead of direct_edit."""
+    Plants: _blocks.html emitting data-block whatever `direct` says;
+    page_v2.html passing True instead of direct_edit; a built-in list's
+    data-element drawn whatever direct_edit says."""
     if rows == "blocks":
         _write_block_lists(direct_admin, app, style)
     else:
@@ -1346,14 +1349,19 @@ def test_public_page_bytes_unchanged_by_drag_hooks(direct_admin, client, app, st
     assert ("v2-header" in preview) == (style == "v2")
 
     hooks = _DATA_BLOCK.findall(_main(direct))
+    lists = _DATA_ELEMENT.findall(_main(direct))
     if rows == "blocks":
         # Two added blocks per section, six sections: at least twelve hooks.
         assert len(hooks) >= 12, hooks
+        assert lists == []
     else:
         # An untouched section draws its built-in body, which flow() never
-        # reaches: no index to carry.
+        # reaches: no index to carry. Its lists carry their name instead.
         assert hooks == []
-    assert _DATA_BLOCK.sub("", _main(direct)) == _main(preview)
+        assert sorted(lists) == sorted(
+            f' data-element="{name}"' for name in ("facts", "facts", "services", "days")
+        ), lists
+    assert _DATA_ELEMENT.sub("", _DATA_BLOCK.sub("", _main(direct))) == _main(preview)
     assert 'class="direct-section-handle"' in chrome_markup(direct)
 
     for where, html in (
@@ -1363,6 +1371,7 @@ def test_public_page_bytes_unchanged_by_drag_hooks(direct_admin, client, app, st
     ):
         assert ("v2-header" in html) == (style == "v2"), where
         assert "data-block" not in html, where
+        assert "data-element" not in html, where
         assert "direct-section-handle" not in html, where
         assert "blocks-panel.js" not in html, where
         if rows == "blocks":

@@ -85,8 +85,8 @@
    v2-cp-section-portrait.portrait-section.bio-facts): one entry per fact
    the owner filled in, left to right, in stored order. No count is
    asserted anywhere and none is assumed here. #}
-{% macro fact_row(facts) -%}
-<ul class="v2-fact-row">
+{% macro fact_row(facts, hook=False) -%}
+<ul class="v2-fact-row"{% if hook %} data-element="facts"{% endif %}>
   {%- for fact in facts %}
   <li class="v2-fact-line">
     {%- if fact.label %}<span class="v2-fact-line-label">{{ fact.label }}</span>{% endif -%}
@@ -135,7 +135,9 @@
 
   field_element draws one built-in element as the built-in body does, same
   tag, class and binding, behind the same switches. The hero's rule is drawn
-  with its title, the line it underlines. #}{% macro field_element(kind, p, sid, name, form_off) -%}
+  with its title, the line it underlines. The built-in bodies' facts,
+  services, days and notice carry data-element only in direct mode, as
+  page.html's note under service_card states (LLM-COP-127). #}{% macro field_element(kind, p, sid, name, form_off) -%}
 {%- if p|shown(name) -%}
 {%- if kind == 'hero' -%}
   {%- if name == 'kicker' %}<p class="v2-hero-kicker" data-section="{{ sid }}" data-field="kicker">{{ p.kicker }}</p>
@@ -251,7 +253,7 @@
     {% if p|shown('ingress') %}<div class="v2-hero-intro desktop-only" data-section="{{ sid }}" data-field="ingress">{{ p.ingress|render_rich }}</div>{% endif %}
     {% if p|shown('ingress_mobile') %}<div class="v2-hero-intro phone-only" data-section="{{ sid }}" data-field="ingress_mobile">{{ p.ingress_mobile|render_rich }}</div>{% endif %}
     {% if p|shown('facts') %}
-    <ul class="fact-cards v2-fact-cards">
+    <ul class="fact-cards v2-fact-cards"{% if direct_edit %} data-element="facts"{% endif %}>
       {% for fact in p.facts %}{{ fact_card(fact) }}{% endfor %}
     </ul>
     {% endif %}
@@ -340,7 +342,7 @@
   <div class="v2-band-copy"{% if tabs %}{{ panel_attrs('tietoa', 'teksti') }}{% endif %}>
     {% if p|shown('nostolause') %}<h2 class="v2-band-heading" data-section="{{ sid }}" data-field="nostolause">{{ p.nostolause }}</h2>{% endif %}
     {% if p|shown('leipäteksti') %}<div class="v2-band-body" data-section="{{ sid }}" data-field="leipäteksti">{{ p['leipäteksti']|render_rich }}</div>{% endif %}
-    {% if p|shown('facts') %}{{ fact_row(p.facts) }}{% endif %}
+    {% if p|shown('facts') %}{{ fact_row(p.facts, direct_edit) }}{% endif %}
   </div>
   {% endif %}
 </section>{% endif %}{# end of the built-in body #}
@@ -391,7 +393,7 @@
 {% macro palvelut(p, sid='', side='left', ns=None) -%}
 {% if p.blocks is block_list %}{{ prose_blocks('palvelut', p, sid, side, ns) }}{% else %}{% call prose_band('palvelut', p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side, p|shown('section_label'), p|shown('services') or p|shown('more_label'), p.layout_phone|layout_phone, ns, align_class(p)) %}
   {% if p|shown('services') %}
-  <ul class="v2-service-list">
+  <ul class="v2-service-list"{% if direct_edit %} data-element="services"{% endif %}>
     {% for name in p.services %}<li class="v2-service-item">{{ name }}</li>{% endfor %}
   </ul>
   {% endif %}
@@ -405,7 +407,7 @@
      row the prose and portrait bands draw, and one class for both would
      make either one uncountable on its own. #}
   {% if p|shown('days') %}
-  <ul class="v2-fact-row v2-hours-row">
+  <ul class="v2-fact-row v2-hours-row"{% if direct_edit %} data-element="days"{% endif %}>
     {%- for day in p.days %}
     <li class="v2-hours-line">
       <span class="v2-fact-line-label">{{ day.label }}</span>
@@ -489,7 +491,7 @@
          data-field on either skin, so the V1/V2 binding fence
          (tests/test_page_v2.py) is satisfied by construction, in every data
          state rather than only the seeded one. #}
-      {% if notice %}<p class="v2-contact-notice">{{ notice }}</p>{% endif %}
+      {% if notice %}<p class="v2-contact-notice"{% if direct_edit %} data-element="notice"{% endif %}>{{ notice }}</p>{% endif %}
       {% if p|shown('caveat') %}<p class="v2-contact-caveat" data-section="{{ sid }}" data-field="caveat">{{ p.caveat }}</p>{% endif %}
     </div>
     {% endif %}

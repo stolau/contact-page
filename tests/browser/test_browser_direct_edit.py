@@ -331,7 +331,12 @@ def test_page_drag_reorders_within_section(page, expect, live_app):
 
     first = tietoa.locator('[data-block="1"]').bounding_box()
     point = (first["x"] + 60, first["y"] + 4)
-    press_and_move(page, grip, *point)
+    # Just above the next element is where it already is: no line there.
+    after = tietoa.locator('[data-block="4"]').bounding_box()
+    press_and_move(page, grip, after["x"] + 20, after["y"] + 2)
+    expect(page.locator(".direct-ghost")).to_be_visible()
+    expect(page.locator(".direct-insert-line")).to_be_hidden()
+    page.mouse.move(*point, steps=8)
     expect(page.locator(".direct-insert-line")).to_be_visible()
     assert computed(page.locator(".direct-insert-line"), "backgroundColor") != "rgba(0, 0, 0, 0)"
     assert computed(phone, "outlineStyle") == "dashed"
@@ -728,3 +733,32 @@ def test_long_page_scrolls_while_dragging(page, expect, live_app):
     page.keyboard.press("Escape")
     page.mouse.up()
     expect(page.locator(".direct-autoscroll")).to_have_count(0)
+
+
+def test_untouched_list_moves_on_the_page(page, expect, live_app):
+    """LLM-COP-127 review 1 (V1): in a section never edited, the built-in
+    list has a grip too. Palvelut's service cards carry data-element in
+    direct mode only, are outlined like an editable element, and dragged
+    below Linkkiteksti they land there: one draft write, the list made in
+    the order the page draws it.
+    Plant: the page not reading data-element."""
+    ids = ids_by_kind(live_app)
+    page.set_viewport_size(TALL)
+    writes = open_page(page, live_app)
+    palvelut = band(page, "palvelut")
+    services = palvelut.locator('[data-element="services"]')
+    assert computed(services, "outlineStyle") == "dashed"
+    grip = grip_of(page, services)
+    expect(grip).to_have_attribute("aria-label", "Siirrä: Palvelut")
+    link = palvelut.locator('[data-field="more_label"]').bounding_box()
+    press_and_move(page, grip, link["x"] + 20, link["y"] + link["height"] + 6)
+    with page.expect_navigation():
+        page.mouse.up()
+    assert paths(writes) == [("PUT", f"api/sections/{ids['palvelut']}/draft")]
+    assert stored_names(drafts_by_kind(live_app)["palvelut"]["blocks"]) == [
+        "section_label", "more_label", "services",
+    ]
+    order = band(page, "palvelut").locator("[data-block]").evaluate_all(
+        "nodes => nodes.map(node => node.className)"
+    )
+    assert order == ["all-services", "service-cards"], order

@@ -667,22 +667,71 @@
     return element.getClientRects().length > 0;
   }
 
-  // The elements a section draws that can move, in page order, each with
-  // its index in the section's list. A section with a list marks each drawn
-  // block with data-block (app/templates/_blocks.html); an untouched one
-  // draws its built-in body, whose elements are found by data-field and
-  // counted in the kind's DEFAULT_ORDER, the list its first move writes.
-  // The section label never moves, and an element that draws nothing is
-  // not here: it moves only in the side panel.
-  function entriesOf(sid) {
+  // An untouched section's built-in elements: those bound in place
+  // (data-field) and the lists and notice the built-in body marks with
+  // data-element in direct mode only (app/templates/page.html), in page
+  // order, each once.
+  function builtInNodes(sid) {
     var band = bandOf(sid);
     if (!band) return [];
     var kind = kinds[sid];
+    var seen = {};
+    return Array.prototype.filter.call(
+      band.querySelectorAll('[data-field][data-section="' + sid + '"], [data-element]'),
+      function (element) {
+        var name = element.getAttribute("data-field") || element.getAttribute("data-element");
+        if ((ELEMENTS[kind] || []).indexOf(name) === -1 || seen[name]) return false;
+        seen[name] = true;
+        return true;
+      }
+    );
+  }
+
+  function nameOf(element) {
+    return element.getAttribute("data-field") || element.getAttribute("data-element");
+  }
+
+  // The list an untouched section's first move writes is the order the
+  // page draws it in, not the kind's DEFAULT_ORDER: V2's built-in contact
+  // card draws the caveat and its button before phone and email
+  // (page_v2.html), and a move counted in DEFAULT_ORDER there moved
+  // something other than what the owner saw. Each drawn element takes, in
+  // page order, one of the slots the drawn elements hold in DEFAULT_ORDER;
+  // an element that draws nothing, and the pinned label, keep their own.
+  var PAGE_ORDER = {};
+  Object.keys(DEFAULT_ORDER).forEach(function (kind) {
+    PAGE_ORDER[kind] = DEFAULT_ORDER[kind].slice();
+  });
+  sections.forEach(function (section) {
+    if (Array.isArray(section.payload.blocks)) return;
+    var defaults = DEFAULT_ORDER[section.kind] || [];
+    var drawn = builtInNodes(section.id).map(nameOf).filter(function (name) {
+      return name !== PINNED && defaults.indexOf(name) !== -1;
+    });
+    var slots = drawn.map(function (name) {
+      return defaults.indexOf(name);
+    }).sort(function (a, b) {
+      return a - b;
+    });
+    var order = defaults.slice();
+    slots.forEach(function (slot, at) {
+      order[slot] = drawn[at];
+    });
+    PAGE_ORDER[section.kind] = order;
+  });
+
+  // The elements a section draws that can move, in page order, each with
+  // its index in the section's list. A section with a list marks each drawn
+  // block with data-block (app/templates/_blocks.html); an untouched one
+  // draws its built-in body, whose elements are counted in PAGE_ORDER, the
+  // list its first move writes. The section label never moves, and an
+  // element that draws nothing is not here: it moves only in the side panel.
+  function entriesOf(sid) {
+    if (!bandOf(sid)) return [];
+    var kind = kinds[sid];
     var stored = sectionById[sid].payload.blocks;
     var listed = Array.isArray(stored);
-    var nodes = band.querySelectorAll(
-      listed ? "[data-block]" : '[data-field][data-section="' + sid + '"]'
-    );
+    var nodes = listed ? bandOf(sid).querySelectorAll("[data-block]") : builtInNodes(sid);
     var seen = {};
     var found = [];
     Array.prototype.forEach.call(nodes, function (element) {
@@ -692,9 +741,8 @@
         index = Number(element.getAttribute("data-block"));
         block = stored[index];
       } else {
-        var name = element.getAttribute("data-field");
-        if ((ELEMENTS[kind] || []).indexOf(name) === -1) return;
-        index = (DEFAULT_ORDER[kind] || []).indexOf(name);
+        var name = nameOf(element);
+        index = (PAGE_ORDER[kind] || []).indexOf(name);
         block = { type: "field", name: name };
       }
       if (!block || index < 0 || seen[index]) return;
@@ -712,7 +760,9 @@
   function labelOf(entry) {
     var block = entry.block;
     if (block.type === "field") {
-      return (LABELS[kinds[entry.sid]] || {})[block.name] || block.name;
+      // The notice's text is labelled under its own key, notice_text.
+      var own = LABELS[kinds[entry.sid]] || {};
+      return own[block.name] || own[block.name + "_text"] || block.name;
     }
     return TYPE_WORDS[block.type] || block.type;
   }
@@ -1159,7 +1209,16 @@
       var list = entriesOf(sid).filter(function (entry) {
         return entry.index !== drag.entry.index && shown(entry.element);
       });
-      if (list.length) drag.drop = { within: gapAt(drag, list, drag.x, drag.y) };
+      if (list.length) {
+        var gap = gapAt(drag, list, drag.x, drag.y);
+        // The gap on either side of the element is where it already is:
+        // no line promises a move there, and a release writes nothing.
+        if (gap === drag.entry.index || gap === drag.entry.index + 1) {
+          drag.line.hidden = true;
+        } else {
+          drag.drop = { within: gap };
+        }
+      }
     } else {
       markOver(drag, band);
       if (crosses(drag.entry)) drag.drop = { across: sid };
@@ -1361,7 +1420,7 @@
       label: labelOf(entry),
       sections: [entry.sid],
       change: function () {
-        var blocks = lists.materialize(kinds[entry.sid], working[entry.sid], DEFAULT_ORDER);
+        var blocks = lists.materialize(kinds[entry.sid], working[entry.sid], PAGE_ORDER);
         var block = blocks[from];
         lists.moveTo(blocks, from, to);
         return { sid: entry.sid, block: blocks.indexOf(block), focus: byKeyboard ? "grip" : null };
@@ -1375,9 +1434,9 @@
       label: labelOf(entry),
       sections: [entry.sid, target],
       change: function () {
-        var block = lists.takeOut(kinds[entry.sid], working[entry.sid], entry.index, DEFAULT_ORDER);
+        var block = lists.takeOut(kinds[entry.sid], working[entry.sid], entry.index, PAGE_ORDER);
         if (!block) return null;
-        var blocks = lists.putIn(kinds[target], working[target], block, DEFAULT_ORDER);
+        var blocks = lists.putIn(kinds[target], working[target], block, PAGE_ORDER);
         return { sid: target, block: blocks.length - 1, focus: byKeyboard ? "grip" : null };
       }
     });

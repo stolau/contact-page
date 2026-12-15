@@ -333,6 +333,14 @@ body.direct-edit .site-header { top: var(--direct-topbar-h, 65px); }
    grounds are --card and --accent, the pairs this file already reads
    text on; the line and the outlines are --accent-edge, the 3:1 edge. */
 
+/* A built-in list or notice, which moves but is not edited in place: the
+   same dashed outline as an editable element, without the text cursor. */
+body.direct-edit [data-element] {
+  outline: 1px dashed var(--accent-edge);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
 body.direct-edit .direct-grip-set {
   position: absolute;
   z-index: 20;

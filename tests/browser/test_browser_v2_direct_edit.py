@@ -948,3 +948,63 @@ def test_grip_menu_by_keyboard_on_v2(v2_page, expect, live_app):
     assert {e["id"] for e in writes[0][2]["drafts"]} == {ids["tietoa"], ids["hero"]}
     assert drafts_by_kind(live_app)["hero"]["blocks"][-1]["type"] == "phone"
     expect(drawn_band(v2_page, "hero").locator(".v2-block-phone")).to_have_count(1)
+
+
+def test_untouched_list_moves_on_the_page_on_v2(v2_page, expect, live_app):
+    """LLM-COP-127 review 1 (V2): the untouched Palvelut band's service list
+    has a grip and moves below Linkkiteksti in one draft write.
+    Plant: the page not reading data-element."""
+    ids = ids_by_kind(live_app)
+    v2_page.set_viewport_size(TALL)
+    writes = reopen(v2_page, live_app)
+    palvelut = drawn_band(v2_page, "palvelut")
+    grip = grip_of(v2_page, palvelut.locator('[data-element="services"]'))
+    link = palvelut.locator('[data-field="more_label"]').bounding_box()
+    press_and_move(v2_page, grip, link["x"] + 20, link["y"] + link["height"] + 6)
+    with v2_page.expect_navigation():
+        v2_page.mouse.up()
+    assert [(m, p) for m, p, _ in writes] == [("PUT", f"api/sections/{ids['palvelut']}/draft")]
+    assert stored_names(drafts_by_kind(live_app)["palvelut"]["blocks"]) == [
+        "section_label", "more_label", "services",
+    ]
+
+
+def contact_drawn(page):
+    """The untouched or edited contact card's movable elements, as the page
+    draws them, by field name."""
+    return drawn_band(page, "yhteydenotto").locator(
+        "[data-field]:not([data-field='section_label']), [data-element]"
+    ).evaluate_all(
+        "nodes => nodes.map(n => n.dataset.field || n.dataset.element)"
+    )
+
+
+def test_untouched_contact_card_moves_as_drawn_on_v2(v2_page, expect, live_app):
+    """LLM-COP-127 review 1: V2's built-in contact card draws the caveat
+    and its button before phone and email, unlike the kind's DEFAULT_ORDER.
+    In the untouched card, Ylös on Puhelinnumero puts it directly above the
+    element drawn before it; then Huomautus dragged below the last element
+    lands there. The page after each reload draws what was asked.
+    Plant: the first list made from DEFAULT_ORDER, not the drawn order."""
+    v2_page.set_viewport_size(TALL)
+    reopen(v2_page, live_app)
+    before = contact_drawn(v2_page)
+    at = before.index("phone")
+    assert at > 0 and before[at - 1] != "body", before
+    expected = before[: at - 1] + ["phone", before[at - 1]] + before[at + 1 :]
+    drawn_band(v2_page, "yhteydenotto").locator(
+        '.direct-grip[aria-label="Siirrä: Puhelinnumero"]'
+    ).focus()
+    v2_page.keyboard.press("Enter")
+    with v2_page.expect_navigation():
+        v2_page.keyboard.press("Enter")
+    assert contact_drawn(v2_page) == expected
+
+    card = drawn_band(v2_page, "yhteydenotto")
+    grip = grip_of(v2_page, card.locator('[data-field="caveat"]'))
+    last = card.locator(f'[data-field="{expected[-1]}"]').bounding_box()
+    press_and_move(v2_page, grip, last["x"] + 10, last["y"] + last["height"] + 4)
+    expect(v2_page.locator(".direct-insert-line")).to_be_visible()
+    with v2_page.expect_navigation():
+        v2_page.mouse.up()
+    assert contact_drawn(v2_page) == [n for n in expected if n != "caveat"] + ["caveat"]
