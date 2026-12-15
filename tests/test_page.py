@@ -29,6 +29,8 @@ from tests.conftest import (
 )
 from tests.test_direct_edit_css import _declarations, _rules
 from tests.test_page_v2 import (
+    ALIGN_VALUES,
+    BLOCK_KINDS,
     HEADER_MATRIX,
     HIDEABLE_CASES,
     V1_TEMPLATE,
@@ -48,6 +50,8 @@ from tests.test_page_v2 import (
     assert_null_blocks_render_byte_identical,
     assert_section_label_keeps_its_place,
     assert_unset_address_block_draws_nothing,
+    assert_alignment_reaches_section_tag,
+    assert_untouched_page_bytes_unchanged_by_alignment,
     band_markup,
     render_public,
     set_blocks,
@@ -1353,3 +1357,21 @@ def test_plain_block_text_renders_escaped(app, template):
     markup = band_markup(render_public(app, template), "palvelut")
     assert "<img src=x" not in markup
     assert markup.count("&lt;img src=x onerror=alert(1)&gt;") == 4
+
+
+# --- LLM-COP-129: the section's text alignment, V1 ---------------------------
+# The questions are tests/test_page_v2.py's, asked of page.html.
+
+
+def test_untouched_page_bytes_unchanged_by_alignment(app):
+    """LLM-COP-129, V1: Oletus adds no byte. Planted defect this catches: a
+    class token emitted for "" (the helper's `if` dropped)."""
+    assert_untouched_page_bytes_unchanged_by_alignment(app, V1_TEMPLATE)
+
+
+@pytest.mark.parametrize("value", ALIGN_VALUES)
+@pytest.mark.parametrize("kind", BLOCK_KINDS)
+def test_each_alignment_reaches_every_section_tag(app, kind, value):
+    """LLM-COP-129, V1: every kind's tag, built-in and block-mode. Planted
+    defect this catches: the helper dropped from the vastaanottoajat tag."""
+    assert_alignment_reaches_section_tag(app, V1_TEMPLATE, kind, value)

@@ -363,7 +363,9 @@ body {
 .asettelu-option.active:disabled { border-color: var(--muted); }
 /* The text alignment row (LLM-COP-129): the layout rows' box, as the
    accepted align-row / align-chosen designs draw it — the title on its own
-   line, five equal buttons sharing the line below, the chosen one filled.
+   line, the five buttons sharing the line below, each as wide as its
+   label and the spare width shared, the chosen one filled. A size and a
+   gap below the layout rows' so the five fit the panel's one line.
    The fill is --ink with white text (13.1:1). Never disabled: both
    looks draw the choice. Its own [hidden] companion for the layout rows'
    reason. */
@@ -371,7 +373,7 @@ body {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: 0.25rem;
   padding: 0.7rem 0.9rem;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
@@ -380,11 +382,10 @@ body {
 .tasaus-row[hidden] { display: none; }
 .tasaus-text { flex: 1 0 100%; font-size: 0.95rem; margin-bottom: 0.3rem; }
 .tasaus-option {
-  flex: 1 1 0;
-  min-width: 0;
+  flex: 1 1 auto;
   font: inherit;
-  font-size: 0.9rem;
-  padding: 0.4rem 0.2rem;
+  font-size: 0.85rem;
+  padding: 0.4rem 0.25rem;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
   background: none;
