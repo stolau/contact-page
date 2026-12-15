@@ -361,6 +361,43 @@ body {
   cursor: not-allowed;
 }
 .asettelu-option.active:disabled { border-color: var(--muted); }
+/* The text alignment row (LLM-COP-129): the layout rows' box, as the
+   accepted align-row / align-chosen designs draw it — the title on its own
+   line, the five buttons sharing the line below, each as wide as its
+   label and the spare width shared, the chosen one filled. A size and a
+   gap below the layout rows' so the five fit the panel's one line.
+   The fill is --ink with white text (13.1:1). Never disabled: both
+   looks draw the choice. Its own [hidden] companion for the layout rows'
+   reason. */
+.tasaus-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  margin-bottom: 1.2rem;
+}
+.tasaus-row[hidden] { display: none; }
+.tasaus-text { flex: 1 0 100%; font-size: 0.95rem; margin-bottom: 0.3rem; }
+.tasaus-option {
+  flex: 1 1 auto;
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.4rem 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+.tasaus-option.active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+  font-weight: bold;
+}
 .kuva-icon {
   width: 2.4rem; height: 2.4rem;
   border: 2px dashed var(--line);
@@ -583,14 +620,30 @@ body {
   border-top: 1px solid var(--line);
 }
 .draft-saved-note, .peruuta-note { font-size: 0.85rem; color: var(--muted); }
+/* A draft write on the wire (LLM-COP-120): a dot, then Tallennetaan…. An
+   inline-flex, so it owes the [hidden] companion. */
+.saving-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.saving-note::before {
+  content: "";
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: #a3401f;
+}
+.saving-note[hidden] { display: none; }
 .footer-spacer { flex: 1; }
 
 /* The block list (LLM-COP-107): one boxed row per block, as the accepted
    cp-main-edit designs draw it — the type word in bold, the element's label
    muted, then the switch and Ylös / Alas / Poista; the row's controls
    under it. */
-.blocks-untouched-note,
-.blocks-empty {
+.blocks-untouched-note {
   margin: 0 0 0.8rem;
   padding: 0.55rem 0.75rem;
   border-radius: 0.4rem;
@@ -779,3 +832,164 @@ body {
   white-space: nowrap;
 }
 .save-failed-note[hidden] { display: none; }
+
+/* Drag and move (LLM-COP-120), as LLM-COP-118's accepted drag designs draw
+   them: the grip at a row's head; while dragging, the row's place a dashed
+   gap, the row head following the pointer as the ghost and a line with a
+   dot where it would land; a Muut osiot row under the pointer outlined with
+   Siirrä tänne, or, for a built-in row, dimmed with the reason; the Siirrä
+   menu under the row head; the empty list's dashed box. The accent of the
+   drag is the Poista red, the panel's one warm colour. */
+.block-list { position: relative; }
+.block-grip {
+  flex: none;
+  width: 0.95rem;
+  height: 1.4rem;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  background-image: radial-gradient(circle, var(--muted) 1px, transparent 1.3px);
+  background-size: 0.35rem 0.35rem;
+  background-position: center;
+  cursor: grab;
+  /* A touch on the grip drags the row instead of scrolling the panel. */
+  touch-action: none;
+}
+.block-drag-active,
+.block-drag-active * { cursor: grabbing; user-select: none; }
+.block-row-dragging {
+  border: 2px dashed var(--muted);
+  background: #f1ede6;
+}
+.block-row-dragging > * { visibility: hidden; }
+/* A block on its way to another section: dimmed, and inert until the answer. */
+.block-row-moving { opacity: 0.55; }
+.block-insert-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #a3401f;
+  pointer-events: none;
+  z-index: 2;
+}
+.block-insert-line::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #a3401f;
+}
+.block-ghost {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--card);
+  box-shadow: 0 6px 18px rgba(34, 51, 59, 0.22);
+  font-size: 0.85rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.block-ghost-label { color: var(--muted); }
+.block-ghost-switch { font-size: 0.75rem; font-weight: 700; }
+.block-ghost-refused-mark { display: none; color: #b3261e; font-weight: 700; }
+.block-ghost-refused .block-ghost-refused-mark { display: inline; }
+.muut-osiot-list li.muut-osiot-drop {
+  outline: 2px solid #a3401f;
+  outline-offset: -2px;
+  border-radius: 0.4rem;
+  background: #fbefea;
+}
+.muut-osiot-drop .muut-osiot-badge,
+.muut-osiot-drop .muut-osiot-chevron { display: none; }
+.muut-osiot-drop-pill {
+  padding: 0.1rem 0.65rem;
+  border-radius: 999px;
+  background: #a3401f;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.muut-osiot-list li.muut-osiot-refused {
+  flex-wrap: wrap;
+  outline: 1px dashed var(--muted);
+  outline-offset: -1px;
+  border-radius: 0.4rem;
+  background: #f4f1ec;
+  color: var(--muted);
+}
+.muut-osiot-refused-note {
+  flex-basis: 100%;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #a3401f;
+}
+.muut-osiot-refused-mark { margin-right: 0.35rem; }
+.block-siirra.open {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+.block-move-menu {
+  margin: 0.4rem 0 0;
+  padding: 0.6rem;
+  border: 1px solid var(--ink);
+  border-radius: 0.5rem;
+  background: var(--card);
+}
+.block-move-title {
+  margin-bottom: 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.block-move-target {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  gap: 0.5rem;
+  text-align: left;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.85rem;
+}
+.block-move-target + .block-move-target { margin-top: 0.3rem; }
+.block-move-target:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.block-move-name { flex: 1; }
+.block-move-badge { font-size: 0.75rem; color: var(--muted); }
+.block-move-note { margin-top: 0.5rem; font-size: 0.8rem; color: var(--muted); }
+.blocks-drop-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 6rem;
+  border: 2px dashed #a3401f;
+  border-radius: 0.5rem;
+  background: var(--paper);
+  color: #a3401f;
+  font-weight: 700;
+}
+/* While a drag scrolls the panel down, a fade and a chevron at its foot. */
+.panel-body.block-autoscroll-down::after {
+  content: "\2304";
+  position: sticky;
+  bottom: 0;
+  display: block;
+  height: 3rem;
+  margin-top: -3rem;
+  text-align: center;
+  line-height: 2.6rem;
+  font-size: 1.4rem;
+  color: #a3401f;
+  /* Opaque at the foot, so the chevron reads over the rows behind it. */
+  background: linear-gradient(rgba(251, 239, 234, 0), rgba(251, 239, 234, 0.96) 70%);
+  pointer-events: none;
+}

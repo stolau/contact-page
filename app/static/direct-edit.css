@@ -321,3 +321,289 @@ body.direct-edit .site-header { top: var(--direct-topbar-h, 65px); }
      the same way would retire the literal. */
   body.direct-edit { padding-bottom: 175px; }
 }
+
+/* --- moving elements and sections on the page (LLM-COP-127) ---
+
+   An element's grip, a section's handle in its name chip, and what a drag
+   draws: the dashed gap it left, the ghost under the pointer, the
+   insertion line, a section outlined to take a block ("Siirrä tänne"), a
+   section dimmed where a built-in element may not go, a dashed zone in a
+   section that draws nothing, and the strip that says the page is
+   scrolling. direct-edit.js places every one of them through CSSOM. The
+   grounds are --card and --accent, the pairs this file already reads
+   text on; the line and the outlines are --accent-edge, the 3:1 edge. */
+
+/* A built-in list or notice, which moves but is not edited in place: the
+   same dashed outline as an editable element, without the text cursor. */
+body.direct-edit [data-element] {
+  outline: 1px dashed var(--accent-edge);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+body.direct-edit .direct-grip-set {
+  position: absolute;
+  z-index: 20;
+  width: 0;
+  height: 0;
+}
+
+/* Invisible and not hit-tested until its element is hovered or the grip
+   has the focus, so it never sits over the page's own text. */
+body.direct-edit .direct-grip,
+body.direct-edit .direct-section-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  background: var(--card);
+  color: var(--muted);
+  font: 700 0.8rem/1 "Helvetica Neue", Arial, sans-serif;
+  letter-spacing: 0.05em;
+  cursor: grab;
+  touch-action: none;
+}
+body.direct-edit .direct-grip::before,
+body.direct-edit .direct-section-handle::before,
+body.direct-edit .direct-ghost-grip::before {
+  content: "\22EE\22EE";
+}
+body.direct-edit .direct-grip {
+  position: absolute;
+  width: 1.4rem;
+  height: 1.8rem;
+  opacity: 0;
+  pointer-events: none;
+}
+body.direct-edit .direct-grip.direct-grip-shown,
+body.direct-edit .direct-grip[aria-expanded="true"],
+body.direct-edit .direct-grip:focus {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* The author display above would otherwise beat the UA's [hidden]. */
+body.direct-edit .direct-grip[hidden] { display: none; }
+body.direct-edit .direct-grip:focus-visible,
+body.direct-edit .direct-section-handle:focus-visible {
+  outline: 2px solid var(--accent-edge);
+  outline-offset: 2px;
+}
+body.direct-edit .direct-section-handle {
+  width: 1.2rem;
+  height: 1.4rem;
+  margin-right: 0.45rem;
+  vertical-align: middle;
+}
+
+body.direct-edit.direct-dragging,
+body.direct-edit.direct-dragging [data-field] {
+  cursor: grabbing;
+  user-select: none;
+}
+body.direct-edit.direct-dragging .direct-grip { opacity: 0; pointer-events: none; }
+
+/* The place the element left: a dashed gap its own size. */
+body.direct-edit.direct-dragging .direct-drag-origin {
+  color: transparent;
+  background: var(--line);
+  border-color: transparent;
+  box-shadow: none;
+  outline: 2px dashed var(--accent-edge);
+  outline-offset: 3px;
+}
+body.direct-edit.direct-dragging .direct-drag-origin * { visibility: hidden; }
+
+body.direct-edit .direct-ghost {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: 26rem;
+  max-height: 8rem;
+  overflow: hidden;
+  padding: 0.55rem 0.8rem;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  box-shadow: 0 8px 24px rgba(20, 50, 74, 0.22);
+  transform: rotate(-1.5deg);
+  pointer-events: none;
+}
+body.direct-edit .direct-ghost-grip {
+  color: var(--muted);
+  font: 700 0.8rem/1 "Helvetica Neue", Arial, sans-serif;
+  letter-spacing: 0.05em;
+}
+body.direct-edit .direct-ghost-body { min-width: 0; overflow: hidden; }
+body.direct-edit .direct-ghost-body > * { margin: 0; }
+body.direct-edit .direct-ghost-section .direct-ghost-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+body.direct-edit .direct-ghost-name {
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.25rem;
+  background: var(--ink);
+  color: var(--card);
+  font: 700 0.7rem/1.2 "Helvetica Neue", Arial, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+body.direct-edit .direct-ghost-title { font-size: 1.2rem; }
+body.direct-edit .direct-ghost-mark { display: none; color: #a33; font-weight: 700; }
+body.direct-edit .direct-ghost.direct-ghost-refused .direct-ghost-mark { display: inline; }
+
+body.direct-edit .direct-insert-line {
+  position: fixed;
+  z-index: 26;
+  border-radius: 2px;
+  background: var(--accent-edge);
+  pointer-events: none;
+}
+body.direct-edit .direct-insert-line::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent-edge);
+}
+body.direct-edit .direct-insert-line-vertical::before { left: -3px; top: -4px; }
+
+/* A section that takes the block, and one that does not. The tint is an
+   inset shadow, under the section's text and over its own ground. */
+body.direct-edit .direct-drop-target {
+  outline: 3px solid var(--accent-edge);
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--accent-edge) 6%, transparent);
+}
+body.direct-edit .direct-drop-refused {
+  opacity: 0.45;
+  filter: grayscale(0.7);
+}
+body.direct-edit .direct-drop-empty { min-height: 14rem; }
+body.direct-edit .direct-section-dragging { opacity: 0.45; }
+
+body.direct-edit .direct-drop-pill,
+body.direct-edit .direct-refused-note,
+body.direct-edit .direct-drop-zone {
+  position: fixed;
+  z-index: 26;
+  font-family: "Helvetica Neue", Arial, sans-serif;
+  pointer-events: none;
+}
+body.direct-edit .direct-drop-pill {
+  padding: 0.2rem 0.7rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+body.direct-edit .direct-refused-note {
+  z-index: 41;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 4px 12px rgba(20, 50, 74, 0.15);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+body.direct-edit .direct-refused-mark { color: #a33; }
+body.direct-edit .direct-drop-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 2px dashed var(--accent-edge);
+  border-radius: 0.5rem;
+  background: var(--card);
+  color: var(--accent-fg);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+body.direct-edit .direct-autoscroll {
+  position: fixed;
+  right: 0;
+  z-index: 29;
+  height: 3rem;
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--accent-edge) 14%, transparent));
+  pointer-events: none;
+}
+body.direct-edit .direct-autoscroll::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 0.6rem;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-right: 2px solid var(--accent-edge);
+  border-bottom: 2px solid var(--accent-edge);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+/* The grip's menu: Ylös, Alas and, on an added block, Siirrä osioon. */
+body.direct-edit .direct-grip-menu {
+  position: fixed;
+  z-index: 41;
+  min-width: 13rem;
+  padding: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--card);
+  box-shadow: 0 8px 24px rgba(20, 50, 74, 0.18);
+  font-family: "Helvetica Neue", Arial, sans-serif;
+  font-size: 0.9rem;
+}
+body.direct-edit .direct-grip-menu-item {
+  display: block;
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  border: 0;
+  border-radius: 0.3rem;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+body.direct-edit .direct-grip-menu-item:hover:not(:disabled),
+body.direct-edit .direct-grip-menu-item:focus {
+  background: var(--line);
+  outline: 2px solid var(--accent-edge);
+  outline-offset: -2px;
+}
+body.direct-edit .direct-grip-menu-item:disabled { color: var(--muted); cursor: default; }
+body.direct-edit .direct-grip-menu-rule {
+  height: 1px;
+  margin: 0.3rem 0.2rem;
+  background: var(--line);
+}
+body.direct-edit .direct-grip-menu-title {
+  padding: 0.35rem 0.6rem 0.15rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* A move on the wire: the publish bar's note, as a save shows. */
+body.direct-edit .direct-saving { color: var(--muted); }

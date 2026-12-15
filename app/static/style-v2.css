@@ -583,7 +583,8 @@ h1, h2 { font-family: var(--v2-serif); color: var(--v2-ink); font-weight: 400; }
 }
 .v2-band-prose > * { grid-column: 1; }
 
-.v2-service-list { list-style: none; margin: 0; padding: 0; }
+/* text-align: its own, as .v2-contact-form's (LLM-COP-129). */
+.v2-service-list { list-style: none; margin: 0; padding: 0; text-align: left; }
 .v2-service-item {
   padding: 0.7rem 0;
   border-bottom: 1px solid var(--v2-line);
@@ -646,7 +647,9 @@ h1, h2 { font-family: var(--v2-serif); color: var(--v2-ink); font-weight: 400; }
   line-height: 1.5;
   color: #93aec4;
 }
-.v2-contact-form { display: flex; flex-direction: column; gap: 0.8rem; }
+/* text-align: its own, so the form keeps its look whatever the band's
+   text alignment (LLM-COP-129). */
+.v2-contact-form { display: flex; flex-direction: column; gap: 0.8rem; text-align: left; }
 .v2-contact-form label {
   display: flex; flex-direction: column; gap: 0.3rem;
   font-size: 0.88rem; color: #93aec4;
@@ -790,6 +793,47 @@ h1, h2 { font-family: var(--v2-serif); color: var(--v2-ink); font-weight: 400; }
   .v2-block-reach { justify-content: flex-start; }
 }
 
+/* ---- text alignment (LLM-COP-129, the owner's Tekstin tasaus) ---------
+   The section tag carries align-left, -center, -right or -justify only
+   when the owner chose one, so Oletus is the rules above and nothing here.
+
+   A band's headings and paragraphs take the edge, built-in and added
+   alike, and so does the hero card's, which sets its own centring; the
+   button rows and the boxes the texts sit in go to the same edge — the
+   hero card's content by align-items (its rule line keeps its length and
+   its fact grid moves as one box), a text box by its margins, a section
+   label's rule under its label, Tietoa's fact row as one row. A prose band
+   with no picture spans both columns when its text is centred or set
+   right, as the accepted prose band draws it; the lists, opening hours and
+   pictures in it keep the first column's width (1fr of 1.6fr, the band
+   having no gap) and place — on a PC only, since a phone draws the band as
+   one column. Tasattu justifies the paragraphs and is Vasen for
+   everything else; on a phone it is Vasen outright, and the phone card
+   keeps its full-width stretch (both in the 720px block below). What keeps
+   its look under every choice does so by its own rule: the text in a fact
+   card, a list, the service list and the contact form. */
+.v2-band:is(.align-left, .align-justify),
+.v2-hero:is(.align-left, .align-justify) .v2-hero-card { text-align: left; }
+.v2-band.align-center,
+.v2-hero.align-center .v2-hero-card { text-align: center; }
+.v2-band.align-right,
+.v2-hero.align-right .v2-hero-card { text-align: right; }
+.align-justify :is(p, .v2-hero-intro, .v2-band-body, .v2-block-text) { text-align: justify; hyphens: auto; }
+.v2-hero:is(.align-left, .align-justify) .v2-hero-card { align-items: flex-start; }
+.v2-hero.align-right .v2-hero-card { align-items: flex-end; }
+section:is(.align-left, .align-justify) :is(.v2-cta-row, .v2-block-cta-row, .v2-block-reach, .v2-fact-row:not(.v2-hours-row)) { justify-content: flex-start; }
+section.align-center :is(.v2-cta-row, .v2-block-cta-row, .v2-block-reach, .v2-fact-row:not(.v2-hours-row)) { justify-content: center; }
+section.align-right :is(.v2-cta-row, .v2-block-cta-row, .v2-block-reach, .v2-fact-row:not(.v2-hours-row)) { justify-content: flex-end; }
+section:is(.align-left, .align-justify) :is(.v2-hero-intro, .v2-fact-cards, .v2-band-body, .v2-band-note, .v2-block-text, .v2-blocks > a, .v2-blocks > button, .v2-blocks .v2-hero-rule) { margin-left: 0; margin-right: auto; }
+section.align-center :is(.v2-hero-intro, .v2-fact-cards, .v2-band-body, .v2-band-note, .v2-block-text, .v2-blocks > a, .v2-blocks > button, .v2-blocks .v2-hero-rule) { margin-left: auto; margin-right: auto; }
+section.align-right :is(.v2-hero-intro, .v2-fact-cards, .v2-band-body, .v2-band-note, .v2-block-text, .v2-blocks > a, .v2-blocks > button, .v2-blocks .v2-hero-rule) { margin-left: auto; margin-right: 0; }
+.align-center .v2-section-label::after { margin-left: auto; margin-right: auto; }
+.align-right .v2-section-label::after { margin-left: auto; }
+.v2-band-prose:is(.align-center, .align-right) > * { grid-column: 1 / -1; }
+@media (min-width: 721px) {
+  .v2-band-prose:is(.align-center, .align-right) :is(.v2-band-copy, .v2-blocks) > :is(ul, img) { max-width: 62.5%; }
+}
+
 /* ---- footer (v2-cp-section-contact.footer) --------------------------- */
 
 .v2-footer {
@@ -903,6 +947,13 @@ h1, h2 { font-family: var(--v2-serif); color: var(--v2-ink); font-weight: 400; }
   }
   .v2-contact-kicker { font-size: 1.7rem; }
   .v2-contact-actions { margin-top: 1.4rem; }
+
+  /* Text alignment (LLM-COP-129): Tasattu is Vasen on a phone, where a
+     narrow column justified opens gaps between the words; and the phone
+     card stays stretched under every choice, so its rule line, fact grid
+     and stacked buttons keep the card's width. */
+  .align-justify :is(p, .v2-hero-intro, .v2-band-body, .v2-block-text) { text-align: left; hyphens: manual; }
+  .v2-hero:is(.align-left, .align-center, .align-right, .align-justify) .v2-hero-card { align-items: stretch; }
 
   .v2-footer { padding: 1rem 1.4rem; }
 }

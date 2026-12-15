@@ -34,16 +34,33 @@ owner's data.
 """
 
 import json
+import re
 
 import pytest
 
 from app import db as database
+from app.fields import SECTION_NAMES
 from tests.browser.conftest import (
     V2_STYLESHEET,
+    drafts_by_kind,
+    grip_of,
+    ids_by_kind,
     png_bytes,
+    press_and_move,
+    section_writes,
+    seed_tietoa_blocks,
     set_hero_draft_style,
+    stored_names,
 )
-from tests.conftest import assert_absent_from_app, edit_published_payload
+from tests.browser.conftest import (
+    band as drawn_band,
+)
+from tests.conftest import (
+    assert_absent_from_app,
+    edit_published_payload,
+    section_rows,
+    set_section_state,
+)
 
 # Only page_v2.html emits this class — measured, eleven times there and
 # zero times in page.html — so it is what tells a served V2 apart from a
@@ -818,3 +835,255 @@ def test_direct_edit_binds_every_field_in_both_halves(page, live_app, expect):
     ]
     hidden_away = [f for f in at_phone if not f["shown"] or not f["editable"]]
     assert hidden_away == [], hidden_away
+
+
+# --- LLM-COP-127: moving elements and sections on the V2 page ---------------
+#
+# The same questions test_browser_direct_edit.py asks of V1, asked of V2's
+# own markup: its split bands, its hero card and its alternating sides.
+# The rows are seeded before the page is opened again, so the fixture's V2
+# guard still stands for the document every test drives.
+
+TALL = {"width": 1280, "height": 1500}
+
+
+def reopen(page, live_app):
+    page.goto(f"{live_app.base_url}/muokkaa/sivu")
+    assert page.locator(V2_ONLY_CLASS).count() > 0
+    return section_writes(page)
+
+
+def drawn_kinds(page):
+    return page.locator("main section[data-kind]").evaluate_all(
+        "bands => bands.map(band => band.dataset.kind)"
+    )
+
+
+def test_page_drag_reorders_within_section_on_v2(v2_page, expect, live_app):
+    """LLM-COP-127 acceptance 3 (V2): in V2's Tietoa band the third drawn
+    element, dragged by its grip above the first, is one draft write, and
+    after the reload the band draws the new order.
+    Plant: the grip not drawn on a V2 field host."""
+    seed_tietoa_blocks(live_app)
+    ids = ids_by_kind(live_app)
+    v2_page.set_viewport_size(TALL)
+    writes = reopen(v2_page, live_app)
+    tietoa = drawn_band(v2_page, "tietoa")
+    phone = tietoa.locator('[data-block="3"]')
+    expect(phone).to_have_class(re.compile("v2-block-phone"))
+    # A built-in field host has its grip on V2 too.
+    grip_of(v2_page, tietoa.locator('[data-field="nostolause"]'))
+    grip = grip_of(v2_page, phone)
+    first = tietoa.locator('[data-block="1"]').bounding_box()
+    press_and_move(v2_page, grip, first["x"] + 60, first["y"] + 4)
+    expect(v2_page.locator(".direct-insert-line")).to_be_visible()
+    with v2_page.expect_navigation():
+        v2_page.mouse.up()
+    assert [(m, p) for m, p, _ in writes] == [("PUT", f"api/sections/{ids['tietoa']}/draft")]
+    assert stored_names(drafts_by_kind(live_app)["tietoa"]["blocks"]) == [
+        "section_label", "phone", "nostolause", "leipäteksti", "link",
+    ]
+    expect(drawn_band(v2_page, "tietoa").locator('[data-block="1"]')).to_have_class(
+        re.compile("v2-block-phone")
+    )
+
+
+def test_section_handle_reorders_live_on_v2(v2_page, expect, live_app):
+    """LLM-COP-127 acceptance 9 (V2), with a hidden section: Tietoa dragged
+    by its handle below Palvelut is one PUT /api/sections/order with every
+    id, the hidden one in its slot, and / draws the new order at once.
+    Downwards here, where V1's test goes up: V2's hero is as tall as the
+    window, so its middle and Tietoa's handle are never on screen together.
+    Plant: only the shown ids sent."""
+    set_section_state(live_app, "sijainti", "hidden")
+    before = [row["id"] for row in section_rows(live_app)]
+    ids = ids_by_kind(live_app)
+    v2_page.set_viewport_size(TALL)
+    writes = reopen(v2_page, live_app)
+    tietoa = drawn_band(v2_page, "tietoa")
+    tietoa.evaluate("node => window.scrollTo(0, node.getBoundingClientRect().top + window.scrollY - 160)")
+    handle = tietoa.locator(".direct-section-handle")
+    palvelut = drawn_band(v2_page, "palvelut").bounding_box()
+    press_and_move(v2_page, handle, 400, palvelut["y"] + palvelut["height"] / 2 + 40)
+    expect(tietoa).to_have_class(re.compile("direct-section-dragging"))
+    expect(v2_page.locator(".direct-ghost-section .direct-ghost-name")).to_have_text("Tietoa minusta")
+    with v2_page.expect_navigation():
+        v2_page.mouse.up()
+    rest = [i for i in before if i != ids["tietoa"]]
+    at = rest.index(ids["vastaanottoajat"])
+    expected = rest[:at] + [ids["tietoa"]] + rest[at:]
+    assert expected[-1] == ids["sijainti"]
+    assert writes == [("PUT", "api/sections/order", {"ids": expected})]
+    # The public page is V1 (the V2 choice is only drafted); its order moved.
+    v2_page.goto(f"{live_app.base_url}/")
+    assert drawn_kinds(v2_page) == [
+        "hero", "palvelut", "tietoa", "vastaanottoajat", "yhteydenotto",
+    ]
+
+
+def test_grip_menu_by_keyboard_on_v2(v2_page, expect, live_app):
+    """LLM-COP-127 acceptance 11 (V2): an added block's menu offers the
+    other sections under "Siirrä osioon", and choosing one moves it last
+    there in one PUT /api/sections/drafts; a built-in element's has none.
+    Plant: the section list drawn for every grip."""
+    seed_tietoa_blocks(live_app)
+    ids = ids_by_kind(live_app)
+    writes = reopen(v2_page, live_app)
+    tietoa = drawn_band(v2_page, "tietoa")
+    builtin = tietoa.locator('.direct-grip[aria-label="Siirrä: Nostolause"]')
+    builtin.focus()
+    v2_page.keyboard.press("Enter")
+    words = v2_page.locator(".direct-grip-menu .direct-grip-menu-item, .direct-grip-menu-title")
+    expect(words).to_have_text(["Ylös", "Alas"])
+    v2_page.keyboard.press("Escape")
+
+    tietoa.locator('.direct-grip[aria-label="Siirrä: Puhelin"]').focus()
+    v2_page.keyboard.press("Enter")
+    others = [SECTION_NAMES[k] for k in drawn_kinds(v2_page) if k != "tietoa"]
+    expect(words).to_have_text(["Ylös", "Alas", "Siirrä osioon"] + others)
+    v2_page.locator(".direct-grip-menu-item", has_text="Aloitusosio").focus()
+    with v2_page.expect_navigation():
+        v2_page.keyboard.press("Enter")
+    assert [(m, p) for m, p, _ in writes] == [("PUT", "api/sections/drafts")]
+    assert {e["id"] for e in writes[0][2]["drafts"]} == {ids["tietoa"], ids["hero"]}
+    assert drafts_by_kind(live_app)["hero"]["blocks"][-1]["type"] == "phone"
+    expect(drawn_band(v2_page, "hero").locator(".v2-block-phone")).to_have_count(1)
+
+
+def test_untouched_list_moves_on_the_page_on_v2(v2_page, expect, live_app):
+    """LLM-COP-127 review 1 (V2): the untouched Palvelut band's service list
+    has a grip and moves below Linkkiteksti in one draft write.
+    Plant: the page not reading data-element."""
+    ids = ids_by_kind(live_app)
+    v2_page.set_viewport_size(TALL)
+    writes = reopen(v2_page, live_app)
+    palvelut = drawn_band(v2_page, "palvelut")
+    grip = grip_of(v2_page, palvelut.locator('[data-element="services"]'))
+    link = palvelut.locator('[data-field="more_label"]').bounding_box()
+    press_and_move(v2_page, grip, link["x"] + 20, link["y"] + link["height"] + 6)
+    with v2_page.expect_navigation():
+        v2_page.mouse.up()
+    assert [(m, p) for m, p, _ in writes] == [("PUT", f"api/sections/{ids['palvelut']}/draft")]
+    assert stored_names(drafts_by_kind(live_app)["palvelut"]["blocks"]) == [
+        "section_label", "more_label", "services",
+    ]
+
+
+def contact_drawn(page):
+    """The untouched or edited contact card's movable elements, as the page
+    draws them, by field name."""
+    return drawn_band(page, "yhteydenotto").locator(
+        "[data-field]:not([data-field='section_label']), [data-element]"
+    ).evaluate_all(
+        "nodes => nodes.map(n => n.dataset.field || n.dataset.element)"
+    )
+
+
+def test_untouched_contact_card_moves_as_drawn_on_v2(v2_page, expect, live_app):
+    """LLM-COP-127 review 1: V2's built-in contact card draws the caveat
+    and its button before phone and email, unlike the kind's DEFAULT_ORDER.
+    In the untouched card, Ylös on Puhelinnumero puts it directly above the
+    element drawn before it; then Huomautus dragged below the last element
+    lands there. The page after each reload draws what was asked.
+    Plant: the first list made from DEFAULT_ORDER, not the drawn order."""
+    v2_page.set_viewport_size(TALL)
+    reopen(v2_page, live_app)
+    before = contact_drawn(v2_page)
+    at = before.index("phone")
+    assert at > 0 and before[at - 1] != "body", before
+    expected = before[: at - 1] + ["phone", before[at - 1]] + before[at + 1 :]
+    drawn_band(v2_page, "yhteydenotto").locator(
+        '.direct-grip[aria-label="Siirrä: Puhelinnumero"]'
+    ).focus()
+    v2_page.keyboard.press("Enter")
+    with v2_page.expect_navigation():
+        v2_page.keyboard.press("Enter")
+    assert contact_drawn(v2_page) == expected
+
+    card = drawn_band(v2_page, "yhteydenotto")
+    grip = grip_of(v2_page, card.locator('[data-field="caveat"]'))
+    last = card.locator(f'[data-field="{expected[-1]}"]').bounding_box()
+    press_and_move(v2_page, grip, last["x"] + 10, last["y"] + last["height"] + 4)
+    expect(v2_page.locator(".direct-insert-line")).to_be_visible()
+    with v2_page.expect_navigation():
+        v2_page.mouse.up()
+    assert contact_drawn(v2_page) == [n for n in expected if n != "caveat"] + ["caveat"]
+
+
+@pytest.mark.parametrize("case", ["plain", "notice on", "phone off"])
+def test_untouched_contact_card_gap_follows_the_column_on_v2(
+    v2_page, expect, live_app, case
+):
+    """LLM-COP-127 review 2: V2's untouched contact card is two columns —
+    the text on the left, the button, phone and email on the right — so a
+    gap is read in the column under the point, not in HTML order.
+    Esittelyteksti dragged between Puhelinnumero and Sähköpostiosoite lands
+    there, with the line drawn where the point is; with the notice shown the
+    same; with the phone switched off, dropped just below
+    Sähköpostiosoite it lands last.
+    Plant: the rows grouped in HTML order, with no columns."""
+    from app.notice import NOTICE_ON
+    from tests.browser.conftest import write_draft
+
+    if case == "notice on":
+        write_draft(live_app, "yhteydenotto", lambda p: p.update(
+            notice_on=NOTICE_ON, notice_text="Lomalla heinäkuun."))
+    if case == "phone off":
+        write_draft(live_app, "yhteydenotto", lambda p: p.update(hidden=["phone"]))
+    v2_page.set_viewport_size(TALL)
+    reopen(v2_page, live_app)
+    before = contact_drawn(v2_page)
+    card = drawn_band(v2_page, "yhteydenotto")
+    grip = grip_of(v2_page, card.locator('[data-field="body"]'))
+    email = card.locator('[data-field="email"]').bounding_box()
+    if case == "phone off":
+        point = (email["x"] + 20, email["y"] + email["height"] + 4)
+        expected = [n for n in before if n != "body"] + ["body"]
+    else:
+        phone = card.locator('[data-field="phone"]').bounding_box()
+        point = (email["x"] + 20, (phone["y"] + phone["height"] + email["y"]) / 2)
+        rest = [n for n in before if n != "body"]
+        at = rest.index("email")
+        expected = rest[:at] + ["body"] + rest[at:]
+    press_and_move(v2_page, grip, *point)
+    line = v2_page.locator(".direct-insert-line")
+    expect(line).to_be_visible()
+    box = line.bounding_box()
+    assert abs(box["y"] - point[1]) < 16, (box, point)
+    with v2_page.expect_navigation():
+        v2_page.mouse.up()
+    # An edited card draws the notice without a data-field (it is not edited
+    # in place), so it is read off its own class.
+    assert contact_drawn(v2_page) == [n for n in expected if n != "notice"]
+    if case == "notice on":
+        assert expected[0] == "notice"
+        assert drawn_band(v2_page, "yhteydenotto").locator(".v2-contact-notice").count() == 1
+
+
+def test_untouched_hero_stays_one_column_on_v2(v2_page, expect, live_app):
+    """LLM-COP-127 review 3: V2's hero card is centred and its elements are
+    reordered by CSS `order`, so one of them can start above the one before
+    it in HTML without sitting in another column. The gap must still be read
+    in one column: at 1280 the title is drawn above the kicker that comes
+    before it in HTML, and the credentials held over the top of the hero's
+    Ota yhteyttä (a point inside the kicker's width) draw the line there,
+    within a few pixels of the point.
+    Plant: a new column for every element that starts above the one before
+    it, whatever its left edge."""
+    hero = drawn_band(v2_page, "hero")
+    contact = hero.locator('[data-field="contact_label"]')
+    contact.evaluate("node => node.scrollIntoView({block: 'center'})")
+    title = hero.locator('[data-field="title"]').bounding_box()
+    kicker = hero.locator('[data-field="kicker"]').bounding_box()
+    assert title["y"] < kicker["y"], (title, kicker)
+    grip = grip_of(v2_page, hero.locator('[data-field="credentials"]'))
+    box = contact.bounding_box()
+    point = (box["x"] + 8, box["y"] + 3)
+    assert kicker["x"] <= point[0] <= kicker["x"] + kicker["width"]
+    press_and_move(v2_page, grip, *point)
+    line = v2_page.locator(".direct-insert-line")
+    expect(line).to_be_visible()
+    drawn = line.bounding_box()
+    assert abs(drawn["y"] - box["y"]) < 8, (drawn, box)
+    v2_page.keyboard.press("Escape")
+    v2_page.mouse.up()

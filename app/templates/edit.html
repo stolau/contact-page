@@ -161,6 +161,20 @@
         {% endfor %}
       </div>
 
+      {# The section's text alignment (LLM-COP-129, the front end of
+         LLM-COP-121). text_align is a constrained vocabulary like the layout
+         keys (app/alignment.py, LLM-COP-128), with no FIELD_LABELS entry, so
+         this row is its only editor; the choices come from app/edit.py,
+         never from a literal here. Every kind declares it, and both looks
+         draw it, so unlike the layout rows it is never disabled on Perus.
+         Its own classes for the reason the layout rows have theirs. #}
+      <div class="tasaus-row" data-field="text_align" hidden>
+        <span class="tasaus-text">Tekstin tasaus</span>
+        {% for value, label in text_aligns %}
+        <button type="button" class="tasaus-option" data-align="{{ value }}">{{ label }}</button>
+        {% endfor %}
+      </div>
+
       {# The availability notice's toggle (USR-COP-4). yhteydenotto.notice_on
          is a flag, not content, and it carries no FIELD_LABELS entry
          deliberately (app/fields.py), so the generated form above never
@@ -268,6 +282,9 @@
     </div>
 
     <footer class="panel-footer">
+      {# Shown while a draft write is on the wire (LLM-COP-120's loading
+         state). #}
+      <span class="saving-note" hidden>Tallennetaan…</span>
       <span class="draft-saved-note" hidden>Luonnos tallennettu <span class="saved-time"></span></span>
       <span class="peruuta-note" hidden>Muutokset peruttu</span>
       {# Shown while the last save was refused (LLM-COP-107); the refused

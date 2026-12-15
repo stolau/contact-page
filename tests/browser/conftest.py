@@ -254,3 +254,111 @@ def expect():
 
     playwright_expect.set_options(timeout=EXPECT_TIMEOUT_MS)
     return playwright_expect
+
+
+# --- the drag on the page (LLM-COP-127), shared by both looks' modules ------
+#
+# test_browser_direct_edit.py drives it on V1 and test_browser_v2_direct_edit.py
+# on V2, over the same seeded rows and the same pointer moves, so the two
+# looks are asked the same questions.
+
+
+def drafts_by_kind(app):
+    """Every section's draft payload by kind, from the app's own DB file."""
+    return {row["kind"]: json.loads(row["draft"]) for row in section_rows(app)}
+
+
+def ids_by_kind(app):
+    return {row["kind"]: row["id"] for row in section_rows(app)}
+
+
+def write_draft(app, kind, change):
+    """Change one section's DRAFT in the store, as set_hero_draft_style
+    does: `change` mutates the parsed payload."""
+    conn = database.connect(app.config["DATABASE"])
+    try:
+        row = conn.execute(
+            "SELECT id, draft FROM sections WHERE kind = ?", (kind,)
+        ).fetchone()
+        payload = json.loads(row["draft"])
+        change(payload)
+        conn.execute(
+            "UPDATE sections SET draft = ? WHERE id = ?",
+            (json.dumps(payload, ensure_ascii=False), row["id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+# Tietoa as a block list: its built-in elements and two blocks added with
+# + Lisää, a phone and a link — the drawn order the tests move through.
+TIETOA_BLOCKS = [
+    {"type": "field", "name": "section_label"},
+    {"type": "field", "name": "nostolause"},
+    {"type": "field", "name": "leipäteksti"},
+    {"type": "phone", "text": "040 123 4567"},
+    {"type": "link", "text": "Ajanvaraus", "href": "https://example.fi/ajanvaraus"},
+]
+
+
+def seed_tietoa_blocks(app):
+    def change(payload):
+        payload["blocks"] = json.loads(json.dumps(TIETOA_BLOCKS))
+
+    write_draft(app, "tietoa", change)
+
+
+def stored_names(blocks):
+    return [b["name"] if b["type"] == "field" else b["type"] for b in blocks]
+
+
+def section_writes(page):
+    """Every write the page sends under /api/sections, as (method, path,
+    body) in the order sent — appended to as the page runs."""
+    writes = []
+
+    def record(request):
+        if request.method in ("PUT", "POST") and "/api/sections" in request.url:
+            body = request.post_data
+            writes.append(
+                (request.method, request.url.split("://", 1)[1].split("/", 1)[1],
+                 json.loads(body) if body else None)
+            )
+
+    page.on("request", record)
+    return writes
+
+
+def band(page, kind):
+    return page.locator(f'main section[data-kind="{kind}"]')
+
+
+def grip_of(page, element):
+    """Hover an element and hand back the grip that shows for it."""
+    element.evaluate("node => node.scrollIntoView({block: 'center'})")
+    element.hover()
+    grip = page.locator(".direct-grip.direct-grip-shown")
+    grip.wait_for(state="visible")
+    return grip
+
+
+def press_and_move(page, handle, x, y, steps=12):
+    """Press on a grip or a handle and move the pointer to (x, y) — held,
+    not released, so the caller can read the page mid-drag."""
+    box = handle.bounding_box()
+    start_x = box["x"] + box["width"] / 2
+    start_y = box["y"] + box["height"] / 2
+    page.mouse.move(start_x, start_y)
+    page.mouse.down()
+    page.mouse.move(start_x + 8, start_y + 8, steps=2)
+    page.mouse.move(x, y, steps=steps)
+
+
+def mark_document(page):
+    """A flag on this document's window: gone after a reload."""
+    page.evaluate("() => { window.__notReloaded = true; }")
+
+
+def reloaded(page):
+    return page.evaluate("() => window.__notReloaded !== true")

@@ -544,6 +544,33 @@ def test_bootstrap_ships_alignment_choices(logged_in_admin, app):
         assert "text_align" not in boot["field_labels"][kind], kind
 
 
+def test_panel_draws_alignment_row(logged_in_admin, app):
+    """LLM-COP-129: the Tekstin tasaus row sits directly under Asettelu,
+    puhelin, inside Muut asetukset, and draws one button per choice of
+    TEXT_ALIGN_CHOICES, in order, carrying its value in data-align and its
+    label as its text — the "" choice included, which is Oletus. Planted
+    defect this catches: the row's buttons drawn from a literal list."""
+    page = logged_in_admin.get("/muokkaa").get_data(as_text=True)
+    row = re.search(
+        r'<div class="tasaus-row" data-field="text_align" hidden>(.*?)</div>',
+        page,
+        re.DOTALL,
+    )
+    assert row
+    assert re.search(r'<span class="tasaus-text">Tekstin tasaus</span>', row.group(1))
+    buttons = re.findall(
+        r'<button type="button" class="tasaus-option"'
+        r' data-align="([^"]*)">([^<]*)</button>',
+        row.group(1),
+    )
+    assert buttons == TEXT_ALIGN_CHOICES
+    assert page.index("Muut asetukset") < page.index('data-field="layout_phone"') < row.start()
+    # Directly under: nothing but whitespace and the row's own comment
+    # between the phone layout row's end and this one.
+    between = page[page.index('data-field="layout_phone"'):row.start()]
+    assert between.count("<div") == 0 and between.count("</div>") == 1, between
+
+
 @pytest.mark.parametrize("kind", ["hero", "yhteydenotto", "sijainti"])
 def test_draft_put_round_trips_alignment(logged_in_admin, app, kind):
     """A draft PUT carrying each choice stores it verbatim, in FIELDS' key
@@ -1225,6 +1252,31 @@ def test_put_drafts_refuses_shape(logged_in_admin, app, build, expected):
     assert response.status_code == 400
     assert response.get_json() == {"error": messages[expected]}
     assert [tuple(row) for row in all_rows(app)] == before
+
+
+def test_put_drafts_accepts_all_six_sections(logged_in_admin, app):
+    """The batch's upper bound is inclusive: one changed entry for each of the
+    six seeded sections is written, so a narrowed DRAFTS_MAX would refuse it."""
+    changes = {
+        "hero": ("title", "Kuusi kerralla"),
+        "tietoa": ("section_label", "TIETOA UUSI"),
+        "palvelut": ("section_label", "PALVELUT UUSI"),
+        "vastaanottoajat": ("section_label", "AJAT UUSI"),
+        "yhteydenotto": ("section_label", "YHTEYS UUSI"),
+        "sijainti": ("section_label", "SIJAINTI UUSI"),
+    }
+    assert set(changes) == set(SEED_BY_KIND)
+    ids = {str(section_row(app, kind)["id"]) for kind in changes}
+
+    response = put_drafts(logged_in_admin, {"drafts": [
+        entry(app, kind, seeded(kind, **{field: value}))
+        for kind, (field, value) in changes.items()
+    ]})
+
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert set(response.get_json()["sections"]) == ids
+    for kind, (field, value) in changes.items():
+        assert json.loads(section_row(app, kind)["draft"])[field] == value
 
 
 def test_put_drafts_refuses_an_unknown_id_writing_nothing(logged_in_admin, app):

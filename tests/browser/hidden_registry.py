@@ -48,7 +48,7 @@ only, so a WRONG-BUT-MATCHING selector would satisfy every guard here: rename
 `.kuva-error`, the key set would still agree, and the sweep would quietly stop
 probing that element. What limits the blast radius is the browser test's
 second non-emptiness guard — EVERY selector in this table must match at least
-one real element on its screen, with exactly one disclosed exception below. A
+one real element on its screen, with the disclosed exceptions below. A
 selector that has gone stale therefore turns the sweep red rather than green,
 which is the property that makes a stale table visible. It does not close the
 hole where a selector matches a DIFFERENT real element; nothing mechanical can,
@@ -76,6 +76,12 @@ on the page. Its `[hidden]` guard is not an unguarded declaration even so: it
 is the SAME declaration as `.row-menu-items`' at sections.css:78-79, which the
 sweep does probe, and a deletion of it alone is caught by
 tests/test_sectionlist.py:1820, which reads the rule out of the stylesheet.
+
+The second is direct-edit.js's insertion line, `.direct-insert-line`
+(LLM-COP-127), which exists only while an element is held: no page at rest
+carries it. It declares no `display`, so the UA's [hidden] rule is the one
+that applies, and tests/browser/test_browser_direct_edit.py sees it shown
+mid-drag.
 """
 
 
@@ -142,6 +148,23 @@ SITES = (
     Site("direct-edit.js", "changes", ".direct-changes", ("direct",)),
     Site("direct-edit.js", "autosave", ".direct-autosave", ("direct",)),
     Site("direct-edit.js", "errorNote", ".direct-errors", ("direct",)),
+    # The drag on the page (LLM-COP-127): the publish bar's saving note,
+    # and each element's grip, hidden while its element is not laid out at
+    # this width (the phone-only ingress at a desktop width) — both drawn
+    # on every direct page, untouched sections included.
+    Site("direct-edit.js", "savingNote", ".direct-saving", ("direct",)),
+    Site("direct-edit.js", "entry.grip", ".direct-grip", ("direct",)),
+    # The insertion line exists only while an element is held, so no page
+    # at rest carries it. It sets no `display` of its own, so the UA's
+    # [hidden] rule is the one that applies; the drag tests see it shown.
+    Site(
+        "direct-edit.js",
+        "drag.line",
+        ".direct-insert-line",
+        (),
+        reachable=False,
+        note="created by direct-edit.js only for the length of a drag",
+    ),
 
     # --- app/static/edit.js ------------------------------------------------
     # edit.html is the only template that loads it (:230).
@@ -153,10 +176,16 @@ SITES = (
     # "(vain Kuvallinen)" after its title, as `note`.
     Site("edit.js", "row", ".asettelu-row", ("edit",)),
     Site("edit.js", "note", ".asettelu-note", ("edit",)),
+    # The text alignment row (LLM-COP-129): refreshAlignRow hides it for a
+    # kind that declares no text_align.
+    Site("edit.js", "tasausRow", ".tasaus-row", ("edit",)),
     Site("edit.js", "savedNote", ".draft-saved-note", ("edit",)),
     Site("edit.js", "peruutaNote", ".peruuta-note", ("edit",)),
     # The footer chip of a refused save (LLM-COP-107), beside the two notes.
     Site("edit.js", "saveFailedNote", ".save-failed-note", ("edit",)),
+    # The footer's Tallennetaan… while a draft write is on the wire
+    # (LLM-COP-120), beside the other notes.
+    Site("edit.js", "savingNote", ".saving-note", ("edit",)),
     # Both queried off a `.kuva-row` inside createImageRow (:309-310), so the
     # selector is the descendant, not a variable of the same name elsewhere.
     Site("edit.js", "poistaButton", ".kuva-row .poista-button", ("edit",)),

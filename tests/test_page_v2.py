@@ -34,6 +34,7 @@ import pytest
 from flask import render_template, render_template_string
 
 from app import db as database
+from app.alignment import TEXT_ALIGN_CHOICES
 from app.blocks import DEFAULT_ORDER
 from app.fields import ANCHORS, FIELDS, HIDEABLE, NAV_LABELS
 from app.sections import contact_dialog_copy, site_chrome, visible_sections
@@ -2119,6 +2120,20 @@ def test_phone_email_block_look_per_skin_v2(app):
     assert "Puhelin" not in markup and "Sähköposti" not in markup
 
 
+def test_phone_email_share_one_reach_row_v2(app):
+    """LLM-COP-115 test 3, V2: in the hero a phone block and an email block
+    sit in one .v2-block-reach row. Planted defect this catches: page_v2.html's
+    hero flow call passing False for `reach`."""
+    set_blocks(app, "hero", [
+        {"type": "phone", "text": "040 123 4567"},
+        {"type": "email", "text": "a@example.fi"},
+    ])
+    rows = re.findall(r'<div class="v2-block-reach">(.*?)</div>',
+                      band_markup(render_public(app, V2_TEMPLATE), "hero"), re.DOTALL)
+    assert len(rows) == 1, rows
+    assert "v2-block-phone" in rows[0] and "v2-block-email" in rows[0]
+
+
 def test_split_band_blocks_in_text_half(app):
     """Every block of a split band sits inside .v2-band-copy; the picture half
     is the built-in one; Välilehdet is still drawn. Planted defect this
@@ -2230,3 +2245,190 @@ def test_contact_card_inks_on_its_dark_ground(app):
     ink. Planted defect this catches: the `.v2-contact-card .v2-block-text a`
     selector dropped, which leaves it --v2-rust-fg at 2.2:1."""
     assert_card_inks(app, V2_TEMPLATE)
+
+
+# --- LLM-COP-129: the section's text alignment -------------------------------
+# The questions are asked of both looks; tests/test_page.py asks them of
+# page.html with the same helpers.
+
+ALIGN_VALUES = [value for value, _label in TEXT_ALIGN_CHOICES if value]
+# Every piece LLM-COP-129 wrote into a public template: the helper's
+# definition, its call on each section tag, and the prose band's `align`
+# argument. Counted per template below, so a strip that matched nothing
+# cannot pass as "no byte moved".
+ALIGN_DEFINITION = re.compile(
+    r"\{#\n\n  The section's text alignment \(LLM-COP-129\).*?"
+    r"\{% macro align_class\(p\) %\}.*?\{% endmacro %\}",
+    re.DOTALL,
+)
+ALIGN_PIECES = re.compile(
+    r"\{\{ align_class\(p\) \}\}|\{\{ align \}\}|, align_class\(p\)(?=\) %\})|, align=''(?=\) -%\})"
+)
+ALIGN_PIECE_COUNTS = {V1_TEMPLATE: 6, V2_TEMPLATE: 10}
+SECTION_TAG = re.compile(
+    r'<section id="[^"]*" class="([^"]*)" data-section="\d+" data-kind="([^"]+)"'
+)
+
+
+def without_alignment(app, template):
+    """TEMPLATE's source with LLM-COP-129's pieces taken out — the file as
+    it stood before the alignment existed."""
+    source, _filename, _uptodate = app.jinja_env.loader.get_source(
+        app.jinja_env, template
+    )
+    assert len(ALIGN_DEFINITION.findall(source)) == 1, template
+    source = ALIGN_DEFINITION.sub("", source)
+    assert len(ALIGN_PIECES.findall(source)) == ALIGN_PIECE_COUNTS[template], template
+    return ALIGN_PIECES.sub("", source)
+
+
+def render_unaligned(app, template):
+    """render_public, with the alignment taken out of TEMPLATE."""
+    source = without_alignment(app, template)
+    with app.test_request_context("/"):
+        conn = database.connect(app.config["DATABASE"])
+        try:
+            context = dict(
+                sections=visible_sections(conn),
+                nav_labels=NAV_LABELS,
+                anchors=ANCHORS,
+                **site_chrome(conn),
+                **contact_dialog_copy(conn),
+            )
+        finally:
+            conn.close()
+        return render_template_string(source, **context)
+
+
+def set_align(app, kind, value):
+    edit_published_payload(app, kind, lambda p: p.update(text_align=value))
+
+
+def section_classes(html):
+    """Each section tag's class tokens, keyed by kind."""
+    return {kind: cls.split() for cls, kind in SECTION_TAG.findall(html)}
+
+
+def align_tokens(classes):
+    return [token for token in classes if token.startswith("align-")]
+
+
+def assert_untouched_page_bytes_unchanged_by_alignment(app, template):
+    """With "" (Oletus) everywhere the page is byte for byte the template
+    without the alignment: seeded, with pictures and the phone switch, and
+    with every section frozen into a block list; and so is a stored value
+    the vocabulary does not know."""
+    for kind in BLOCK_KINDS:
+        assert dict(SEED_SECTIONS)[kind]["text_align"] == "", kind
+    seeded = render_public(app, template)
+    assert seeded == render_unaligned(app, template)
+    assert "align-" not in "".join(cls for cls, _kind in SECTION_TAG.findall(seeded))
+
+    give_pictures(app, "palvelut", "sijainti")
+    set_layout(app, "palvelut", desktop="right", phone="tabs")
+    assert render_public(app, template) == render_unaligned(app, template)
+
+    for kind in BLOCK_KINDS:
+        set_blocks(app, kind, [field(n) for n in DEFAULT_ORDER[kind]])
+    assert render_public(app, template) == render_unaligned(app, template)
+
+    for kind, value in zip(BLOCK_KINDS, ("bogus", "Center", "left ", " ", "align", "justified")):
+        set_align(app, kind, value)
+    assert render_public(app, template) == render_unaligned(app, template)
+
+
+def assert_alignment_reaches_section_tag(app, template, kind, value):
+    """KIND stored VALUE carries exactly `align-VALUE` on its section tag,
+    with its built-in body and with a block list, and no other section
+    carries any alignment class."""
+    set_align(app, kind, value)
+    for body in ("built-in", "blocks"):
+        if body == "blocks":
+            set_blocks(app, kind, [field(n) for n in DEFAULT_ORDER[kind]]
+                       + [{"type": "heading", "text": "Otsikko"}])
+        classes = section_classes(render_public(app, template))
+        assert set(classes) == set(BLOCK_KINDS), (body, sorted(classes))
+        for other, tokens in classes.items():
+            expected = [f"align-{value}"] if other == kind else []
+            assert align_tokens(tokens) == expected, (body, other, tokens)
+
+
+def test_untouched_page_bytes_unchanged_by_alignment(app):
+    """LLM-COP-129, V2: Oletus adds no byte. Planted defect this catches: a
+    class token emitted for "" (the helper's `if` dropped)."""
+    assert_untouched_page_bytes_unchanged_by_alignment(app, V2_TEMPLATE)
+
+
+@pytest.mark.parametrize("value", ALIGN_VALUES)
+@pytest.mark.parametrize("kind", BLOCK_KINDS)
+def test_each_alignment_reaches_every_section_tag(app, kind, value):
+    """LLM-COP-129, V2: every kind's tag, built-in and block-mode, the
+    picture-less prose band included. Planted defect this catches: the
+    helper dropped from the built-in tietoa tag."""
+    assert_alignment_reaches_section_tag(app, V2_TEMPLATE, kind, value)
+
+
+@pytest.mark.parametrize("kind", ["palvelut", "sijainti"])
+def test_alignment_reaches_a_band_with_a_picture(app, kind):
+    """LLM-COP-129, V2: a prose kind with a picture draws the split band,
+    and the class rides on it too."""
+    give_pictures(app, kind)
+    set_align(app, kind, "right")
+    classes = section_classes(render_public(app, V2_TEMPLATE))[kind]
+    assert "v2-band-prose" not in classes, classes
+    assert align_tokens(classes) == ["align-right"], classes
+
+
+# The stylesheets' side. Selectors are read whole: _rules splits a prelude
+# on every comma, which cuts an `:is(...)` list apart, so each rule's
+# selectors are joined back before a token is looked for.
+ALIGN_SHEETS = ("style.css", "style-v2.css")
+PHONE = "@media (max-width: 720px)"
+# Kept as they are under every choice (LLM-COP-121, Q3): no alignment rule
+# may name them, and each keeps its own text-align.
+KEPT_SELECTORS = (r"\.fact-card(?![\w-])", r"\.v2-fact-cards\s+li\b",
+                  r"\.block-list(?![\w-])", r"\.v2-block-list(?![\w-])")
+KEPT_OWN_LEFT = {
+    "style.css": (".fact-card", ".contact-form", ".block-list"),
+    "style-v2.css": (".v2-fact-cards", ".v2-block-list", ".v2-contact-form",
+                     ".v2-service-list"),
+}
+
+
+def sheet_rules(app, sheet):
+    rules = _rules((Path(app.static_folder) / sheet).read_text(encoding="utf-8"))
+    return [(at, ", ".join(selectors), _declarations(body)) for at, selectors, body in rules]
+
+
+@pytest.mark.parametrize("sheet", ALIGN_SHEETS)
+def test_alignment_rules_per_look(app, sheet):
+    """LLM-COP-129: each look draws all four choices; inside the 720px
+    block Tasattu is Vasen — every paragraph rule that justifies on a PC has
+    its twin there setting `left`, and nothing on a phone justifies; no
+    alignment rule names what keeps its look, and each of those sets its
+    own `text-align: left`. Planted defect this catches: the phone override
+    missing from the 720px block (one plant per stylesheet)."""
+    rules = sheet_rules(app, sheet)
+    aligned = [r for r in rules if re.search(r"\.align-[a-z]+\b", r[1])]
+    for value in ALIGN_VALUES:
+        token = re.compile(rf"\.align-{value}\b")
+        assert any(not at and token.search(sel) for at, sel, _d in aligned), value
+
+    justified = [sel for at, sel, decls in aligned
+                 if not at and ("text-align", "justify") in decls]
+    assert justified, sheet
+    phone = [(sel, decls) for at, sel, decls in aligned if PHONE in at]
+    for selector in justified:
+        assert (selector, ("text-align", "left")) in [
+            (sel, d) for sel, decls in phone for d in decls
+        ], selector
+    for at, sel, decls in rules:
+        if PHONE in at:
+            assert ("text-align", "justify") not in decls, sel
+
+    for _at, sel, _decls in aligned:
+        for kept in KEPT_SELECTORS:
+            assert not re.search(kept, sel), (kept, sel)
+    for selector in KEPT_OWN_LEFT[sheet]:
+        own = [decls for at, sel, decls in rules if not at and sel == selector]
+        assert any(("text-align", "left") in decls for decls in own), selector
