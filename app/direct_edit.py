@@ -5,7 +5,10 @@ carrying its section id and field name as data attributes.
 There is no write route here on purpose. Direct mode saves through the
 same PUT /api/sections/<id>/draft and POST /api/publish the side panel
 uses (app/edit.py), so one route validates, one sanitizer runs, and the
-two editors cannot drift apart.
+two editors cannot drift apart. A drag on the page (LLM-COP-127) writes
+through the panel's routes too: PUT /api/sections/drafts when two or more
+sections change, and PUT /api/sections/order (app/sectionlist.py) for a
+section moved by its handle.
 
 The identity in the top bar is the *account* — admin_user.username, one
 row (app/__init__.py refuses a second) — not page copy: hero.title is a
@@ -17,6 +20,7 @@ from flask import Blueprint, current_app, render_template
 
 from . import auth
 from . import db as database
+from .blocks import DEFAULT_ORDER, ELEMENTS
 from .fields import ANCHORS, FIELD_LABELS, FIELDS, NAV_LABELS, SECTION_NAMES
 from .sections import contact_dialog_copy, draft_sections, site_chrome
 from .styles import template_for
@@ -37,6 +41,14 @@ def sivu():
         # Hidden sections excluded, the same call the draft preview makes:
         # direct mode edits what the page shows, nothing invisible.
         sections = draft_sections(conn)
+        # Every section id in page order, hidden ones too: PUT
+        # /api/sections/order takes the whole order or nothing, so a
+        # section dragged by its handle (LLM-COP-127) is placed into this
+        # list, never into the visible ones alone.
+        order = [
+            section["id"]
+            for section in draft_sections(conn, include_hidden=True)
+        ]
         owner = conn.execute("SELECT username FROM admin_user").fetchone()
         chrome = site_chrome(conn, "draft")
         dialog_copy = contact_dialog_copy(conn, "draft")
@@ -48,6 +60,13 @@ def sivu():
         "field_labels": FIELD_LABELS,
         "section_names": SECTION_NAMES,
         "anchors": ANCHORS,
+        # For the drag on the page (LLM-COP-127): the whole order above,
+        # and from app/blocks.py the element names a field block may name
+        # and each kind's built-in order, which an untouched (null) section
+        # becomes on its first move — the panel's own vocabulary.
+        "order": order,
+        "elements": ELEMENTS,
+        "default_order": DEFAULT_ORDER,
     }
     return render_template(
         # The DRAFT style, the same column the content comes from: direct

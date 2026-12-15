@@ -116,7 +116,7 @@
 {%- if kind != 'hero' and 'section_label' in p.blocks|selectattr('type', 'equalto', 'field')|map(attribute='name') and p|shown('section_label') -%}
 <p class="section-kicker{% if kind == 'tietoa' %} about-kicker{% endif %}" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>
 {%- endif -%}
-{%- set flow = blocks.flow(p, sid, kind, 'v1', field_element, contact_form_off, kind in ('hero', 'yhteydenotto')) -%}
+{%- set flow = blocks.flow(p, sid, kind, 'v1', field_element, contact_form_off, kind in ('hero', 'yhteydenotto'), direct_edit) -%}
 {%- if flow|trim %}<div class="blocks{% if kind == 'tietoa' %} about-columns{% elif kind == 'yhteydenotto' %} block-card{% endif %}">{{ flow }}</div>{% endif -%}
 {%- endmacro %}
 

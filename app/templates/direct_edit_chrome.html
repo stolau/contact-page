@@ -46,13 +46,18 @@
   <button type="button" class="button secondary direct-portrait-pill" disabled
           title="Kuvan vaihto tulee myöhemmin">Vaihda kuva</button>
 
+  {# Each name carries its section's handle (LLM-COP-127): a button, so it
+     takes the focus, and the arrow keys move the section as the Osiot
+     list's handle does; a pointer drags the section by it. direct-edit.js
+     binds it. #}
   <div class="direct-section-names" hidden>
-    {% for section in sections %}<span data-kind="{{ section.kind }}">{{ section_names[section.kind] }}</span>{% endfor %}
+    {% for section in sections %}<span data-kind="{{ section.kind }}"><button type="button" class="direct-section-handle" title="Vedä tai siirrä nuolinäppäimillä" aria-label="Siirrä osiota {{ section_names[section.kind] }}"></button>{{ section_names[section.kind] }}</span>{% endfor %}
   </div>
 
   <footer class="direct-publishbar">
     <span class="direct-changes" hidden><span class="direct-changes-count"></span> muutosta</span>
     <span class="direct-autosave" hidden>Tallentamattomia muutoksia · viimeksi tallennettu <span class="direct-saved-time"></span></span>
+    <span class="direct-saving" hidden>Tallennetaan…</span>
     <span class="direct-errors" hidden></span>
     <span class="direct-publishbar-spacer"></span>
     <button type="button" class="button secondary direct-hylkaa">Hylkää</button>
@@ -67,4 +72,8 @@
 {# Before direct-edit.js, which calls createSaveQueue() at boot: the other
    order leaves it undefined and direct mode throws before anything binds. #}
 <script src="{{ url_for('static', filename='save-queue.js') }}"></script>
+{# Before direct-edit.js too: a drag on the page moves blocks with the side
+   panel's own list operations (createBlocksPanel.moveTo, takeOut, putIn),
+   never a second copy of them (LLM-COP-127). #}
+<script src="{{ url_for('static', filename='blocks-panel.js') }}"></script>
 <script src="{{ url_for('static', filename='direct-edit.js') }}"></script>

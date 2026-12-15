@@ -188,14 +188,14 @@
   stacks the owner's blocks in stored order; in the hero it also keeps the
   built-in elements' CSS `order` (the built-in card's phone reading order)
   from reordering the owner's list. #}{% macro hero_blocks(p, sid) -%}
-{%- set flow = blocks.flow(p, sid, 'hero', 'v2', field_element, contact_form_off, True) -%}
+{%- set flow = blocks.flow(p, sid, 'hero', 'v2', field_element, contact_form_off, True, direct_edit) -%}
 {%- if flow|trim %}<div class="v2-hero-card"><div class="v2-blocks">{{ flow }}</div></div>{% endif -%}
 {%- endmacro %}{#
 
   An edited contact card is ONE column in the owner's order (LLM-COP-101,
   Q4): the label first, then every block, with no copy/actions split. An
   empty one is not drawn at all. #}{% macro contact_blocks(p, sid) -%}
-{%- set flow = blocks.flow(p, sid, 'yhteydenotto', 'v2', field_element, contact_form_off) -%}
+{%- set flow = blocks.flow(p, sid, 'yhteydenotto', 'v2', field_element, contact_form_off, False, direct_edit) -%}
 {%- if has_label(p) or flow|trim -%}
 <div class="v2-contact-card v2-contact-card-single">
   {%- if has_label(p) %}<p class="section-kicker v2-contact-kicker" data-section="{{ sid }}" data-field="section_label">{{ p.section_label }}</p>{% endif -%}
@@ -208,7 +208,7 @@
   half and the label stay where the built-in body puts them. tietoa draws
   its own band and the three prose kinds call prose_band, as their
   built-in bodies do. #}{% macro tietoa_blocks(p, sid, side, ns) -%}
-{%- set flow = blocks.flow(p, sid, 'tietoa', 'v2', field_element, contact_form_off) -%}
+{%- set flow = blocks.flow(p, sid, 'tietoa', 'v2', field_element, contact_form_off, False, direct_edit) -%}
 {%- set show_label = has_label(p) == '1' -%}
 {% set tabs = flow|trim and (p.layout_phone|layout_phone) == 'tabs' %}{% if tabs and ns %}{% set ns.tabs = true %}{% endif -%}
 <section id="{{ anchors['tietoa'] }}" class="v2-band {{ band_layout(side) }}{{ align_class(p) }}" data-section="{{ sid }}" data-kind="tietoa">
@@ -217,7 +217,7 @@
   {% if flow|trim %}<div class="v2-band-copy"{% if tabs %}{{ panel_attrs('tietoa', 'teksti') }}{% endif %}><div class="v2-blocks">{{ flow }}</div></div>{% endif %}
 </section>
 {%- endmacro %}{% macro prose_blocks(kind, p, sid, side, ns) -%}
-{%- set flow = blocks.flow(p, sid, kind, 'v2', field_element, contact_form_off) -%}
+{%- set flow = blocks.flow(p, sid, kind, 'v2', field_element, contact_form_off, False, direct_edit) -%}
 {% call prose_band(kind, p.section_label, sid, p.image|image_url, p.image_alt, p.image_shape, side, has_label(p) == '1', flow|trim != '', p.layout_phone|layout_phone, ns, align_class(p)) %}<div class="v2-blocks">{{ flow }}</div>{% endcall %}
 {%- endmacro %}
 
