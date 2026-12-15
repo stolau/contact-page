@@ -1040,7 +1040,8 @@ def test_untouched_contact_card_gap_follows_the_column_on_v2(
         point = (email["x"] + 20, email["y"] + email["height"] + 4)
         expected = [n for n in before if n != "body"] + ["body"]
     else:
-        point = (email["x"] + 20, email["y"] + 3)
+        phone = card.locator('[data-field="phone"]').bounding_box()
+        point = (email["x"] + 20, (phone["y"] + phone["height"] + email["y"]) / 2)
         rest = [n for n in before if n != "body"]
         at = rest.index("email")
         expected = rest[:at] + ["body"] + rest[at:]
