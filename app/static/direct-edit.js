@@ -1298,9 +1298,11 @@
       });
       if (list.length) {
         var gap = gapAt(drag, list, drag.x, drag.y);
-        // The gap on either side of the element is where it already is:
-        // no line promises a move there, and a release writes nothing.
-        if (gap === drag.entry.index || gap === drag.entry.index + 1) {
+        // A gap that leaves the drawn order as it is (either side of the
+        // element, or beside the other width's hidden intro) is where it
+        // already is: no line promises a move there, and a release writes
+        // nothing.
+        if (staysInPlace(drag.entry, gap)) {
           drag.line.hidden = true;
         } else {
           drag.drop = { within: gap };
@@ -1500,9 +1502,33 @@
 
   var moving = false;
 
+  // Whether moving the element to the gap before index `to` (counted as
+  // lists.moveTo counts it) leaves the section's shown elements in the
+  // order they have now, as moveSection compares shown sections. An element
+  // that draws nothing at this width (the other width's intro) keeps a slot
+  // between two drawn ones, so the indices on either side of the element
+  // are not the only gaps that move nothing. The shown elements' list order
+  // is their drawn order: readPageOrder gives them their drawn slots.
+  function staysInPlace(entry, to) {
+    var now = entriesOf(entry.sid).filter(function (other) {
+      return other.index === entry.index || shown(other.element);
+    }).map(function (other) {
+      return other.index;
+    }).sort(function (a, b) {
+      return a - b;
+    });
+    var then = now.filter(function (index) {
+      return index !== entry.index;
+    });
+    var at = 0;
+    while (at < then.length && then[at] < to) at++;
+    then.splice(at, 0, entry.index);
+    return JSON.stringify(then) === JSON.stringify(now);
+  }
+
   function moveWithin(entry, to, byKeyboard) {
     var from = entry.index;
-    if (to === from || to === from + 1) return;
+    if (staysInPlace(entry, to)) return;
     commitMove({
       label: labelOf(entry),
       sections: [entry.sid],

@@ -805,3 +805,48 @@ def test_switched_off_element_keeps_its_slot(page, expect, live_app):
         "kicker", "title", "subtitle", "ingress", "ingress_mobile", "facts",
         "contact_label", "credentials", "services_label",
     ]
+
+
+def test_untouched_hero_drop_beside_the_other_widths_intro_writes_nothing(
+    page, expect, live_app
+):
+    """LLM-COP-144 (V1): at 390 the computer intro is not drawn but keeps
+    its slot between the subtitle and the phone intro. The subtitle dragged
+    onto the top of the phone intro would stay where it is drawn: no line,
+    no request, and the page at 390 and 1280 draws the hero as before.
+    Plant: trackBlock's no-move test back to the two indices either side."""
+    def hero_shown():
+        return band(page, "hero").locator(
+            "[data-field]:not([data-field='section_label']), [data-element]"
+        ).evaluate_all(
+            "nodes => nodes.filter(n => n.getClientRects().length > 0)"
+            ".map(n => n.dataset.field || n.dataset.element)"
+        )
+
+    page.set_viewport_size({"width": 1280, "height": 900})
+    open_page(page, live_app)
+    at_1280 = hero_shown()
+    page.set_viewport_size({"width": 390, "height": 844})
+    open_page(page, live_app)
+    at_390 = hero_shown()
+    assert at_390.index("subtitle") + 1 == at_390.index("ingress_mobile"), at_390
+    hero = band(page, "hero")
+    intro = hero.locator('[data-field="ingress_mobile"]')
+    grip = grip_of(page, hero.locator('[data-field="subtitle"]'))
+    box = intro.bounding_box()
+    sent = []
+    page.on("request", lambda request: "/api/" in request.url and sent.append(request.url))
+    mark_document(page)
+    press_and_move(page, grip, box["x"] + box["width"] / 2, box["y"] + min(6, box["height"] / 4))
+    expect(page.locator(".direct-ghost")).to_be_visible()
+    expect(page.locator(".direct-insert-line")).to_be_hidden()
+    page.mouse.up()
+    page.wait_for_timeout(400)
+    assert not reloaded(page)
+    assert sent == []
+    assert not isinstance(drafts_by_kind(live_app)["hero"].get("blocks"), list)
+    open_page(page, live_app)
+    assert hero_shown() == at_390
+    page.set_viewport_size({"width": 1280, "height": 900})
+    open_page(page, live_app)
+    assert hero_shown() == at_1280

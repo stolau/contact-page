@@ -45,8 +45,10 @@ from tests.browser.conftest import (
     drafts_by_kind,
     grip_of,
     ids_by_kind,
+    mark_document,
     png_bytes,
     press_and_move,
+    reloaded,
     section_writes,
     seed_tietoa_blocks,
     set_hero_draft_style,
@@ -1255,3 +1257,103 @@ def test_untouched_hero_first_move_keeps_the_moving_screens_order_on_v2(
             "credentials", "title", "kicker", "subtitle", "ingress_mobile", "facts",
             "contact_label", "services_label",
         ]
+
+
+# --- LLM-COP-144: a drop beside the other width's hidden intro moves nothing
+#
+# The intro the current width does not draw keeps its own slot in the list,
+# between two drawn elements, so the gap just past it is not a move. Hidden
+# at 390 is the computer's intro (ingress), at 1280 the phone's
+# (ingress_mobile).
+
+
+def api_requests(page):
+    """Every request the page sends under /api/, as (method, url)."""
+    sent = []
+    page.on("request", lambda request: "/api/" in request.url and sent.append(
+        (request.method, request.url)
+    ))
+    return sent
+
+
+def drop_onto_the_top_of(page, expect, moved, over):
+    """Drag `moved` by its grip to the top part of `over`, check no line is
+    drawn there, release, and hand back what the page sent meanwhile. The
+    page is scrolled first so both ends are in sight and clear of the bars."""
+    hero = drawn_band(page, "hero")
+    target = hero.locator(
+        f'[data-field="{over}"], [data-element="{over}"]'
+        + (", .v2-fact-cards" if over == "facts" else "")
+    ).first
+    top = page.locator(".direct-topbar").bounding_box()
+    page.evaluate("y => window.scrollBy(0, y)", target.bounding_box()["y"] - top["y"] - top["height"] - 120)
+    hero.locator(f'[data-field="{moved}"]').hover()
+    grip = page.locator(".direct-grip.direct-grip-shown")
+    grip.wait_for(state="visible")
+    box = target.bounding_box()
+    sent = api_requests(page)
+    mark_document(page)
+    press_and_move(page, grip, box["x"] + box["width"] / 2, box["y"] + min(6, box["height"] / 4))
+    expect(page.locator(".direct-ghost")).to_be_visible()
+    expect(page.locator(".direct-insert-line")).to_be_hidden()
+    page.mouse.up()
+    page.wait_for_timeout(400)
+    assert not reloaded(page)
+    return sent
+
+
+@pytest.mark.parametrize("case", ["390-subtitle-onto-facts", "1280-intro-onto-facts"])
+def test_untouched_hero_drop_beside_the_other_widths_intro_writes_nothing_on_v2(
+    v2_page, expect, live_app, case
+):
+    """LLM-COP-144: in an untouched V2 hero, at 390 the subtitle dragged
+    onto the top of the facts (the hidden computer intro between them), and
+    at 1280 the intro dragged onto the top of the facts (the hidden phone
+    intro between them), would leave the drawn order as it is: no line,
+    no request, and the page draws the same at both widths after.
+    Plant: trackBlock's no-move test back to the two indices either side."""
+    size, moved = (PHONE, "subtitle") if case.startswith("390") else (DESK, "ingress")
+    v2_page.set_viewport_size(size)
+    reopen(v2_page, live_app)
+    sent = drop_onto_the_top_of(v2_page, expect, moved, "facts")
+    assert sent == []
+    assert not isinstance(drafts_by_kind(live_app)["hero"].get("blocks"), list)
+    v2_page.set_viewport_size(PHONE)
+    reopen(v2_page, live_app)
+    assert hero_drawn(v2_page) == HERO_AT_390
+    v2_page.set_viewport_size(DESK)
+    reopen(v2_page, live_app)
+    assert hero_drawn(v2_page) == HERO_AT_1280
+
+
+def test_edited_hero_drop_beside_a_hidden_block_writes_nothing_on_v2(v2_page, expect, live_app):
+    """LLM-COP-144: a hero that already has its list keeps both intro
+    blocks, one not drawn. Made a list by one real move (Ylös on the
+    credentials at 390), then at 390 the subtitle dragged onto the top of
+    the facts, the hidden computer intro's block between them: no line, no
+    request, the list and both widths' drawing as they were.
+    Plant: the shown-order test applied only to an untouched section."""
+    v2_page.set_viewport_size(PHONE)
+    reopen(v2_page, live_app)
+    grip = grip_of(v2_page, drawn_band(v2_page, "hero").locator('[data-field="credentials"]'))
+    grip.focus()
+    v2_page.keyboard.press("Enter")
+    with v2_page.expect_navigation():
+        v2_page.locator(".direct-grip-menu-item", has_text="Ylös").click()
+    listed = stored_names(drafts_by_kind(live_app)["hero"]["blocks"])
+    assert listed.index("subtitle") + 2 == listed.index("facts"), listed
+    at_390 = hero_drawn(v2_page)
+    v2_page.set_viewport_size(DESK)
+    reopen(v2_page, live_app)
+    at_1280 = hero_drawn(v2_page)
+    v2_page.set_viewport_size(PHONE)
+    reopen(v2_page, live_app)
+
+    sent = drop_onto_the_top_of(v2_page, expect, "subtitle", "facts")
+    assert sent == []
+    assert stored_names(drafts_by_kind(live_app)["hero"]["blocks"]) == listed
+    reopen(v2_page, live_app)
+    assert hero_drawn(v2_page) == at_390
+    v2_page.set_viewport_size(DESK)
+    reopen(v2_page, live_app)
+    assert hero_drawn(v2_page) == at_1280
